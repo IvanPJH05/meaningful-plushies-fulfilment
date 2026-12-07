@@ -1,0 +1,452 @@
+diff --git a/app/api/shopify/webhooks/orders-create/route.ts b/app/api/shopify/webhooks/orders-create/route.ts
+index 281a0bb..101859f 100644
+--- a/app/api/shopify/webhooks/orders-create/route.ts
++++ b/app/api/shopify/webhooks/orders-create/route.ts
+@@ -8,6 +8,7 @@ import { isPlushCharmOrder } from "../../../../../lib/plush-charm";
+ import { addMissingOurLinks } from "../../../../../lib/our-link";
+ import { bindSessionsToOrders, customisationSessionIds, eligibleWebhookCustomisationOrders, recoverMissingSessionIdForOrder, submittedCustomisationsForSessionIds } from "../../../../../lib/customisation";
+ import { sendMetaPurchaseEvents } from "../../../../../lib/meta-capi";
++import { isMetaPurchaseExpired } from "../../../../../lib/meta-purchase-time";
+ import { certificateMediaForLineItem, certificateMetaobjectForOrder, cleanShopifyOrderNumber, createCertificateMetaobject, fetchShopifyOrder, flowCertificateCode, objectValue, plushBackgroundForMeaningfulNote, shopifyMetafieldValue, textValue, uploadLiftCertificateFields } from "../../../../../lib/shopify-orders";
+ import { fetchMetaCapiSettings, fetchSharedOrders, fetchSharedOrdersByOrderNumber, insertSharedActivity, markManualOrderUsedByDiscountCode, upsertSharedOrders } from "../../../../../lib/supabase";
+ import type { Order } from "../../../../../lib/types";
+@@ -138,10 +139,16 @@ export async function POST(request: Request) {
+     // classic plushie. Restrict that expensive read to the small subset of
+     // new Plush Charm orders that genuinely need a Charm sales sequence.
+     ordersToSave = await addMissingOurLinks(ordersToSave, "Shopify webhook");
+-    const existingCertificate = looksLikePersonalizedPlushie(fullOrder)
+-      ? await certificateMetaobjectForOrder(syncedNumber).catch(() => null)
++    const saveOrdersBeforeRetryingCertificates = async (error: unknown): Promise<never> => {
++      // Shopify will retry certificate work. Keep the sale available to fulfilment meanwhile.
++      await upsertSharedOrders(ordersToSave, { syncSales: false }, db);
++      throw error;
++    };
++    const hasCertificateLines = looksLikePersonalizedPlushie(fullOrder) && ordersToSave.some(order => !isPlushCharmOrder(order));
++    const existingCertificate = hasCertificateLines && ordersToSave.some(order => !isPlushCharmOrder(order) && !order.certificateCode)
++      ? await certificateMetaobjectForOrder(syncedNumber).catch(saveOrdersBeforeRetryingCertificates)
+       : null;
+-    const certificates = looksLikePersonalizedPlushie(fullOrder) && ordersToSave.length
++    const certificates = hasCertificateLines
+       ? await Promise.all(ordersToSave.map((order, index) => {
+         if (isPlushCharmOrder(order)) return null;
+         const lineItem = objectValue(orderLineItems[index]);
+@@ -181,7 +188,7 @@ export async function POST(request: Request) {
+           meaningfulNote: submitted?.form.meaningfulNote || certificateFields.meaningfulNote || order.meaningfulNote,
+           meaningfulMessage: submitted?.voiceStoragePath ? `supabase-storage:${submitted.voiceStoragePath}` : preferVoiceRecording(certificateFields.meaningfulMessage, order.meaningfulMessage),
+         });
+-      }))
++      })).catch(saveOrdersBeforeRetryingCertificates)
+       : [];
+     if (certificates.some(Boolean)) {
+       ordersToSave = ordersToSave.map((order, index) => {
+@@ -200,6 +207,7 @@ export async function POST(request: Request) {
+         sessionIds,
+         orders: ordersToSave,
+         certificates,
++        shopifyOrder: fullOrder,
+       });
+     }
+ 
+@@ -224,19 +232,20 @@ export async function POST(request: Request) {
+         textValue(fullOrder.name) || textValue(payload.name),
+       );
+     }
+-    try {
+-      const metaSettings = await fetchMetaCapiSettings();
+-      if (ordersToSave.length) {
++    if (ordersToSave.some(order => !isMetaPurchaseExpired(order)) && !ordersToSave.some(order => order.metaCapiSentAt)) {
++      try {
++        const metaSettings = await fetchMetaCapiSettings();
+         await sendMetaPurchaseEvents({
+           orders: ordersToSave,
+           shopifyOrder: fullOrder,
+           settings: metaSettings,
+           source: "shopify_webhook",
+           request,
++          db,
+         });
++      } catch (error) {
++        console.error("Meta CAPI purchase event failed after Shopify webhook import", error);
+       }
+-    } catch (error) {
+-      console.error("Meta CAPI purchase event failed after Shopify webhook import", error);
+     }
+     await insertSharedActivity({
+       id: `shopify-order-${Date.now()}`,
+diff --git a/lib/customisation.ts b/lib/customisation.ts
+index 31f4a25..e734101 100644
+--- a/lib/customisation.ts
++++ b/lib/customisation.ts
+@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
+ 
+ import { createClient } from "@supabase/supabase-js";
+ 
+-import { certificateMediaForLineItem, certificateMetaobjectForOrder, createCertificateMetaobject, plushBackgroundForMeaningfulNote, setShopifyOrderMetafield, shopDomain, shopifyGraphql, updateCertificateMetaobject } from "./shopify-orders";
++import { certificateMediaForLineItem, certificateMetaobjectForOrder, createCertificateMetaobject, plushBackgroundForMeaningfulNote, setShopifyOrderMetafield, shopDomain, shopifyGraphql, shopifyOrderMetafieldSnapshot, updateCertificateMetaobject } from "./shopify-orders";
+ import { isPlushCharmOrder } from "./plush-charm";
+ import type { Order } from "./types";
+ import { sessionIdForOrder } from "./customisation-links";
+@@ -665,7 +665,14 @@ export async function eligibleWebhookCustomisationOrders(orderId: string, orders
+   });
+ }
+ 
+-export async function bindSessionsToOrders(input: { orderId: string; orderNumber: string; sessionIds: string[]; orders: Order[]; certificates?: Array<CertificateReference | null> }) {
++export async function bindSessionsToOrders(input: {
++  orderId: string;
++  orderNumber: string;
++  sessionIds: string[];
++  orders: Order[];
++  certificates?: Array<CertificateReference | null>;
++  shopifyOrder?: Record<string, unknown>;
++}) {
+   if (!input.sessionIds.length) return input.orders;
+   const client = serviceClient();
+   const { data, error } = await client.from(SESSION_TABLE).select("*").in("id", input.sessionIds);
+@@ -772,6 +779,10 @@ export async function bindSessionsToOrders(input: { orderId: string; orderNumber
+     if (result.error) throw new Error(`Could not bind customisation session: ${result.error.message}`);
+     if (result.data?.length !== 1) throw new Error("Customisation session binding changed concurrently; order linking will be retried.");
+   }
++  const currentMetafield = input.shopifyOrder && shopifyOrderMetafieldSnapshot(input.shopifyOrder);
++  // An order has one legacy metafield. Multiple line-item sessions must not
++  // take turns overwriting it and triggering another orders/updated delivery.
++  const canWriteMetafield = !input.shopifyOrder || (assignedIds.size === 1 && currentMetafield !== undefined);
+   await Promise.all(sessions.filter((session) => session.status === "submitted" && session.voice_storage_path).map(async (session) => {
+     const form = normaliseCustomisationForm(session.form_data);
+     if (!form || !session.voice_storage_path) return;
+@@ -779,13 +790,13 @@ export async function bindSessionsToOrders(input: { orderId: string; orderNumber
+     if (!order) return;
+     const certificateCode = session.certificate_code || order?.certificateCode || "";
+     await Promise.all([
+-      setShopifyOrderMetafield(input.orderId, uploadLiftCompatibleText(form, session.voice_storage_path, {
++      canWriteMetafield && setShopifyOrderMetafield(input.orderId, uploadLiftCompatibleText(form, session.voice_storage_path, {
+         orderNumber: input.orderNumber,
+         product: order?.product || "Meaningful Plushie",
+         character: order?.character || "",
+         salesChannel: order?.salesChannel,
+         certificateCode,
+-      })).catch(() => false),
++      }), currentMetafield).catch(() => false),
+       submittedCertificateUpdate(session, form, session.voice_storage_path, certificateCode, order).catch(() => false),
+     ]);
+   }));
+diff --git a/lib/importer.ts b/lib/importer.ts
+index e160573..a1b99da 100644
+--- a/lib/importer.ts
++++ b/lib/importer.ts
+@@ -568,6 +568,13 @@ export function shopifyOrderToFulfilmentOrders(
+       trackingNumber: tagTracking.trackingNumber || current?.trackingNumber || "",
+       status: initialStatus,
+       internalNotes: current?.internalNotes || "",
++      metaCapiSentAt: current?.metaCapiSentAt,
++      metaCapiEventId: current?.metaCapiEventId,
++      metaCapiValueSent: current?.metaCapiValueSent,
++      metaCapiResponseId: current?.metaCapiResponseId,
++      metaCapiStatus: current?.metaCapiStatus,
++      metaCapiError: current?.metaCapiError,
++      metaCapiNeedsReview: current?.metaCapiNeedsReview,
+       photoDataUrl: current?.photoDataUrl,
+       photoName: current?.photoName,
+       statusHistory: current?.statusHistory ?? [
+diff --git a/lib/meta-capi.ts b/lib/meta-capi.ts
+index 177964b..8d97732 100644
+--- a/lib/meta-capi.ts
++++ b/lib/meta-capi.ts
+@@ -4,6 +4,7 @@ import { buildSalesReportRows, isCreatorFreeOrder } from "./sales";
+ import { insertMetaCapiLog, upsertSharedOrders } from "./supabase";
+ import type { MetaCapiLog, MetaCapiSettings, Order, PaymentProcessorSetting } from "./types";
+ import { objectValue, textValue } from "./shopify-orders";
++import { isMetaPurchaseExpired } from "./meta-purchase-time";
+ 
+ type SendMetaPurchaseOptions = {
+   orders: Order[];
+@@ -15,6 +16,7 @@ type SendMetaPurchaseOptions = {
+   testEventCode?: string;
+   source?: "shopify_webhook" | "shopify_refresh" | "manual_test";
+   request?: Request;
++  db?: Parameters<typeof upsertSharedOrders>[2];
+ };
+ 
+ type MetaSendResult = {
+@@ -209,6 +211,12 @@ async function wait(milliseconds: number) {
+   await new Promise((resolve) => setTimeout(resolve, milliseconds));
+ }
+ 
++class MetaApiError extends Error {
++  constructor(message: string, readonly retryable: boolean) {
++    super(message);
++  }
++}
++
+ async function postToMeta(payload: Record<string, unknown>, settings: MetaCapiSettings) {
+   const { pixelId, accessToken } = metaCredentials(settings);
+   if (!pixelId || !accessToken) throw new Error("Meta Pixel ID or META_CAPI_ACCESS_TOKEN is not configured.");
+@@ -218,7 +226,11 @@ async function postToMeta(payload: Record<string, unknown>, settings: MetaCapiSe
+     body: JSON.stringify(payload),
+   });
+   const body = safeResponseBody(await response.json().catch(() => ({})));
+-  if (!response.ok) throw new Error(JSON.stringify(body));
++  if (!response.ok) {
++    const retryable = response.status === 408 || response.status === 429 || response.status >= 500
++      || objectValue(body.error).is_transient === true;
++    throw new MetaApiError(JSON.stringify(body), retryable);
++  }
+   return body;
+ }
+ 
+@@ -228,6 +240,7 @@ async function postWithRetry(payload: Record<string, unknown>, settings: MetaCap
+     try {
+       return await postToMeta(payload, settings);
+     } catch (error) {
++      if (error instanceof MetaApiError && !error.retryable) throw error;
+       lastError = error instanceof Error ? error.message : "Meta rejected the event.";
+       if (attempt < 2) await wait(500 * 2 ** attempt);
+     }
+@@ -251,7 +264,7 @@ export async function sendMetaPurchaseEvents(options: SendMetaPurchaseOptions):
+   for (const group of groups.values()) {
+     const primary = group.reduce((current, candidate) => candidate.totalAmount > current.totalAmount ? candidate : current);
+     const { salePrice, isManualCorrection, paymentMethodSource, trueRevenueSource, creatorFreeSample } = selectedPurchaseValue(primary, group);
+-    if (!options.force && primary.metaCapiSentAt) {
++    if (isMetaPurchaseExpired(primary) || (!options.force && primary.metaCapiSentAt)) {
+       skipped += 1;
+       continue;
+     }
+@@ -343,7 +356,7 @@ export async function sendMetaPurchaseEvents(options: SendMetaPurchaseOptions):
+     }
+   }
+ 
+-  if (updatedOrders.length) await upsertSharedOrders(updatedOrders, { syncSales: false });
++  if (updatedOrders.length) await upsertSharedOrders(updatedOrders, { syncSales: false }, options.db);
+   return { orders: updatedOrders, sent, skipped, failed, needsReview, logs };
+ }
+ 
+diff --git a/lib/meta-purchase-time.ts b/lib/meta-purchase-time.ts
+new file mode 100644
+index 0000000..48d943b
+--- /dev/null
++++ b/lib/meta-purchase-time.ts
+@@ -0,0 +1,8 @@
++import type { Order } from "./types";
++
++const metaPurchaseWindowMs = 7 * 24 * 60 * 60 * 1000;
++
++export function isMetaPurchaseExpired(order: Pick<Order, "orderDate" | "importedAt">, now = Date.now()) {
++  const occurredAt = Date.parse(order.orderDate || order.importedAt);
++  return occurredAt < now - metaPurchaseWindowMs;
++}
+diff --git a/lib/shopify-orders.ts b/lib/shopify-orders.ts
+index 48898b5..1349590 100644
+--- a/lib/shopify-orders.ts
++++ b/lib/shopify-orders.ts
+@@ -36,7 +36,7 @@ const ORDER_SELECTION = `
+   shippingAddress { name address1 address2 city province zip country phone }
+   billingAddress { name address1 address2 city province zip country phone }
+   shippingLine { title }
+-  uploadLiftFormData: metafield(namespace: $uploadLiftNamespace, key: $uploadLiftKey) { value }
++  uploadLiftFormData: metafield(namespace: $uploadLiftNamespace, key: $uploadLiftKey) { value compareDigest }
+   lineItems(first: 50) {
+     nodes {
+       id
+@@ -165,12 +165,20 @@ export async function shopifyGraphql<T>(domain: string, query: string, variables
+   return response.json() as Promise<T>;
+ }
+ 
+-export async function setShopifyOrderMetafield(orderId: string, value: string) {
++type ShopifyOrderMetafield = { value: string; compareDigest: string };
++
++export async function setShopifyOrderMetafield(
++  orderId: string,
++  value: string,
++  current?: ShopifyOrderMetafield | null,
++) {
++  if (current?.value === value) return true;
+   const domain = shopDomain();
+   if (!domain || !orderId) return false;
+-  const result = await shopifyGraphql<{ data?: { metafieldsSet?: { userErrors?: { message?: string }[] } } }>(domain, `
++  const result = await shopifyGraphql<{ data?: { metafieldsSet?: { metafields?: { id: string }[]; userErrors?: { message?: string }[] } } }>(domain, `
+     mutation SaveDeferredCustomisation($metafields: [MetafieldsSetInput!]!) {
+       metafieldsSet(metafields: $metafields) {
++        metafields { id }
+         userErrors { message }
+       }
+     }
+@@ -181,9 +189,17 @@ export async function setShopifyOrderMetafield(orderId: string, value: string) {
+       key: UPLOAD_LIFT_KEY,
+       type: "multi_line_text_field",
+       value,
++      ...(current === undefined ? {} : { compareDigest: current?.compareDigest ?? null }),
+     }],
+   });
+-  return !(result?.data?.metafieldsSet?.userErrors?.length);
++  return Boolean(result?.data?.metafieldsSet?.metafields?.length && !result.data.metafieldsSet.userErrors?.length);
++}
++
++export function shopifyOrderMetafieldSnapshot(order: Record<string, unknown>): ShopifyOrderMetafield | null | undefined {
++  if (order.uploadLiftFormData === null) return null;
++  const metafield = objectValue(order.uploadLiftFormData);
++  if (typeof metafield.value !== "string" || typeof metafield.compareDigest !== "string") return undefined;
++  return { value: metafield.value, compareDigest: metafield.compareDigest };
+ }
+ 
+ export function flowCertificateCode(orderNumber: string) {
+@@ -314,9 +330,10 @@ export type CertificateMetaobjectMatch = {
+ };
+ 
+ type CertificateMetaobjectsQuery = {
++  errors?: ShopifyGraphqlError[];
+   data?: {
+     metaobjects?: {
+-      nodes?: Array<{ id?: string; handle?: string; fields?: Array<{ key?: string; value?: string }> }>;
++      nodes?: Array<{ id?: string; handle?: string; orderNumber?: { value?: string } | null; code?: { value?: string } | null }>;
+       pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+     } | null;
+   };
+@@ -329,6 +346,20 @@ function certificateHandle(code: string) {
+ }
+ 
+ type CertificateDefinitionField = { key?: string; name?: string };
++type ShopifyGraphqlError = { message?: string; extensions?: { code?: string } };
++
++function certificateRequestError(operation: string, errors?: ShopifyGraphqlError[]) {
++  const codes = [...new Set((errors ?? []).flatMap(error => {
++    const code = error.extensions?.code;
++    return code && /^[A-Z0-9_]{1,40}$/.test(code) ? [code] : [];
++  }))];
++  return new Error(codes.length ? `Shopify certificate ${operation} failed (${codes.join(", ")}).` : `Shopify certificate ${operation} returned no result.`);
++}
++
++const certificateDefinitions = new Map<string, {
++  expiresAt: number;
++  fields: Promise<CertificateDefinitionField[] | undefined>;
++}>();
+ 
+ /**
+  * Shopify keeps a field's API key even if its display label is later edited.
+@@ -363,7 +394,7 @@ function certificateFields(input: CertificateMetaobjectInput, definitionFields?:
+   });
+ }
+ 
+-async function certificateFieldsForLiveDefinition(domain: string, input: CertificateMetaobjectInput) {
++async function fetchCertificateDefinitionFields(domain: string) {
+   const result = await shopifyGraphql<{
+     data?: { metaobjectDefinitionByType?: { fieldDefinitions?: CertificateDefinitionField[] } | null };
+   }>(domain, `
+@@ -373,8 +404,24 @@ async function certificateFieldsForLiveDefinition(domain: string, input: Certifi
+       }
+     }
+   `, { type: certificateMetaobjectType });
+-  const definitionFields = result?.data?.metaobjectDefinitionByType?.fieldDefinitions;
+-  return certificateFields(input, definitionFields);
++  return result?.data?.metaobjectDefinitionByType?.fieldDefinitions;
++}
++
++async function certificateFieldsForLiveDefinition(domain: string, input: CertificateMetaobjectInput) {
++  let cached = certificateDefinitions.get(domain);
++  if (!cached || cached.expiresAt <= Date.now()) {
++    const fields = fetchCertificateDefinitionFields(domain);
++    cached = { fields, expiresAt: Date.now() + 10 * 60_000 };
++    certificateDefinitions.set(domain, cached);
++  }
++  try {
++    const fields = await cached.fields;
++    if (!fields?.length && certificateDefinitions.get(domain) === cached) certificateDefinitions.delete(domain);
++    return certificateFields(input, fields);
++  } catch (error) {
++    if (certificateDefinitions.get(domain) === cached) certificateDefinitions.delete(domain);
++    throw error;
++  }
+ }
+ 
+ async function certificateHandleExists(domain: string, handle: string) {
+@@ -397,7 +444,7 @@ export async function createCertificateMetaobject(input: Omit<CertificateMetaobj
+     const code = input.code;
+     const handle = certificateHandle(code);
+     const fields = (await certificateFieldsForLiveDefinition(domain, { ...input, code })).filter(field => field.value !== "");
+-    const result = await shopifyGraphql<{ data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
++    const result = await shopifyGraphql<{ errors?: ShopifyGraphqlError[]; data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
+       mutation CreateCertificateMetaobject($handle: MetaobjectHandleInput!, $metaobject: MetaobjectUpsertInput!) {
+         metaobjectUpsert(handle: $handle, metaobject: $metaobject) {
+           metaobject { id handle }
+@@ -410,14 +457,14 @@ export async function createCertificateMetaobject(input: Omit<CertificateMetaobj
+       throw new Error(payload.userErrors.map((error) => error.message).filter(Boolean).join(" ") || "Shopify rejected the certificate metaobject.");
+     }
+     if (payload?.metaobject?.id) return { code, id: payload.metaobject.id, handle: payload.metaobject.handle || handle };
+-    throw new Error("Could not create the certificate metaobject.");
++    throw certificateRequestError("creation", result?.errors);
+   }
+   for (let attempt = 0; attempt < 10; attempt += 1) {
+     const code = `${prefix}${randomInt(1_000_000, 10_000_000)}`;
+     const handle = certificateHandle(code);
+     if (await certificateHandleExists(domain, handle)) continue;
+     const fields = (await certificateFieldsForLiveDefinition(domain, { ...input, code })).filter(field => field.value !== "");
+-    const result = await shopifyGraphql<{ data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
++    const result = await shopifyGraphql<{ errors?: ShopifyGraphqlError[]; data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
+       mutation CreateCertificateMetaobject($handle: MetaobjectHandleInput!, $metaobject: MetaobjectUpsertInput!) {
+         metaobjectUpsert(handle: $handle, metaobject: $metaobject) {
+           metaobject { id handle }
+@@ -428,6 +475,7 @@ export async function createCertificateMetaobject(input: Omit<CertificateMetaobj
+     const payload = result?.data?.metaobjectUpsert;
+     if (payload?.userErrors?.length) throw new Error(payload.userErrors.map((error) => error.message).filter(Boolean).join(" ") || "Shopify rejected the certificate metaobject.");
+     if (payload?.metaobject?.id) return { code, id: payload.metaobject.id, handle: payload.metaobject.handle || handle };
++    throw certificateRequestError("creation", result?.errors);
+   }
+   throw new Error("Could not generate a unique certificate code.");
+ }
+@@ -462,21 +510,30 @@ export async function certificateMetaobjectForOrder(orderNumber: string) {
+   const expectedOrderNumber = cleanShopifyOrderNumber(orderNumber);
+   if (!domain || !expectedOrderNumber) return null;
+ 
++  const indexedQuery = `fields.order_number:"#${expectedOrderNumber}" OR fields.order_number:"${expectedOrderNumber}"`;
++  let query: string | null = indexedQuery;
+   let after: string | null = null;
+   for (let page = 0; page < 10; page += 1) {
+     const result: CertificateMetaobjectsQuery | null = await shopifyGraphql<CertificateMetaobjectsQuery>(domain, `
+-      query CertificateMetaobjectsForOrder($type: String!, $after: String) {
+-        metaobjects(type: $type, first: 250, after: $after) {
+-          nodes { id handle fields { key value } }
++      query CertificateMetaobjectsForOrder($type: String!, $after: String, $query: String, $first: Int!) {
++        metaobjects(type: $type, first: $first, after: $after, query: $query) {
++          nodes { id handle orderNumber: field(key: "order_number") { value } code: field(key: "code") { value } }
+           pageInfo { hasNextPage endCursor }
+         }
+       }
+-    `, { type: certificateMetaobjectType, after });
++    `, { type: certificateMetaobjectType, after, query, first: query ? 20 : 250 });
++    if (query && result?.errors?.some(error => /not admin filterable/i.test(error.message || ""))) {
++      // Some stores still use the legacy definition without an order index.
++      query = null;
++      after = null;
++      page = -1;
++      continue;
++    }
+     const metaobjects: CertificateMetaobjectsPage | null = result?.data?.metaobjects ?? null;
++    if (!metaobjects) throw certificateRequestError("lookup", result?.errors);
+     for (const entry of metaobjects?.nodes ?? []) {
+-      const fields = new Map((entry.fields ?? []).map((field) => [field.key || "", field.value || ""]));
+-      if (cleanShopifyOrderNumber(fields.get("order_number") || "") !== expectedOrderNumber) continue;
+-      const code = fields.get("code") || "";
++      if (cleanShopifyOrderNumber(entry.orderNumber?.value || "") !== expectedOrderNumber) continue;
++      const code = entry.code?.value || "";
+       if (entry.id && entry.handle && code) return { id: entry.id, handle: entry.handle, code } satisfies CertificateMetaobjectMatch;
+     }
+     if (!metaobjects?.pageInfo?.hasNextPage || !metaobjects.pageInfo.endCursor) break;
+diff --git a/vercel.json b/vercel.json
+index 58e5226..6da89fd 100644
+--- a/vercel.json
++++ b/vercel.json
+@@ -6,6 +6,16 @@
+     }
+   ],
+   "functions": {
++    "app/api/shopify/webhooks/orders-create/route.ts": {
++      "regions": [
++        "icn1"
++      ]
++    },
++    "app/api/shopify/webhooks/orders-updated/route.ts": {
++      "regions": [
++        "icn1"
++      ]
++    },
+     "app/api/production-tracking/proofs/route.ts": {
+       "regions": [
+         "icn1"

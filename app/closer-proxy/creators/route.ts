@@ -1,3 +1,4 @@
+import { claimQueuedCreatorShirt, saveCreatorShirtToPrintQueue } from "@/lib/creator-shirt-queue";
 import { checkVipInvite, claimVipProduct, registerVipCreator } from "@/lib/creator-vip";
 import { renderCreatorVipPage } from "@/lib/creator-vip-page";
 import { verifyUgcProxy } from "@/lib/shopify-proxy-auth";
@@ -61,6 +62,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "unavailable" }, { status: 403, headers });
   }
   const action = url.searchParams.get("action");
+  if (action === "save-shirt") {
+    try {
+      const { status, ...result } = await saveCreatorShirtToPrintQueue(request);
+      return Response.json(result, { status, headers });
+    } catch (error) {
+      console.error("VIP shirt queue save failed", error);
+      return Response.json({ error: "Your shirt could not be saved to the print queue. Please try again." }, { status: 503, headers });
+    }
+  }
   if (action !== "check" && action !== "register" && action !== "claim") {
     return Response.json({ error: "invalid_details" }, { status: 400, headers });
   }
@@ -68,10 +78,14 @@ export async function POST(request: Request) {
   if (!input) return Response.json({ error: "invalid_details" }, { status: 400, headers });
   try {
     const result = action === "check" ? await checkVipInvite(input.invite)
-      : action === "register" ? await registerVipCreator(input)
-        : await claimVipProduct(input);
+      : action === "register" ? await registerVipCreator({ ...input, productCollection: "classics" })
+        : await claimVipProduct({ ...input, productCollection: "classics" });
     const error = "error" in result ? result.error : undefined;
     const status = error === "invalid_invite" ? 404 : error === "invalid_details" ? 422 : error ? 409 : 200;
+    if (action === "claim" && input.shirt === true && "discount" in result && typeof result.discount === "string") {
+      const shirtDiscount = await claimQueuedCreatorShirt(input.invite, result.discount, input.product);
+      return Response.json({ ...result, shirtDiscount }, { headers });
+    }
     return Response.json(result, { status, headers });
   } catch (error) {
     console.error("VIP creator signup failed", error);

@@ -3,8 +3,9 @@ import { provisionVipNativeDiscounts, vipProductHandle, vipShippingCode } from "
 import { createCreatorSampleDiscountCode } from "./manual-orders";
 import { mobileServiceClient } from "./mobile-api";
 import { syncVipRedemptions } from "./creator-vip-redemption";
+import { vipProductCollection, type VipProductCollection } from "./creator-vip-products";
 
-const inviteFields = "id,code,username,discount_code,sample_id,activated_at,registered_at,name,phone,consent_version,created_at,discount_mode,selected_product_handle,shipping_discount_id,redeemed_at";
+const inviteFields = "id,code,username,product_collection,discount_code,sample_id,activated_at,registered_at,name,phone,consent_version,created_at,discount_mode,selected_product_handle,shipping_discount_id,redeemed_at";
 const usableInvite = "sample_id.not.is.null,and(discount_mode.eq.native,activated_at.not.is.null,shipping_discount_id.is.null)";
 
 export function isVipInviteReady(invite: { sample_id: string | null; activated_at: string | null; discount_mode: string; shipping_discount_id: string | null; redeemed_at: string | null }) {
@@ -29,7 +30,7 @@ export function creatorUsername(value: unknown) {
   return /^(?=.*[a-z0-9])[a-z0-9._]{1,24}$/.test(username) ? username : "";
 }
 
-function inviteCode(value: unknown) {
+export function inviteCode(value: unknown) {
   if (typeof value !== "string" || value.length > 48) return "";
   const code = value.trim().toUpperCase().replace(/[\s-]/g, "");
   return /^VIP[0-9A-F]{16}$/.test(code) ? `VIP-${code.slice(3, 11)}-${code.slice(11)}` : "";
@@ -54,12 +55,12 @@ export async function listVipInvites() {
   return syncVipRedemptions(data);
 }
 
-async function reserveVipInvite(username: string) {
+async function reserveVipInvite(username: string, collection: VipProductCollection) {
   const db = mobileServiceClient();
-  const base = `FREE-${username.toUpperCase().replace(/[._]+/g, "-").replace(/^-|-$/g, "")}`;
+  const base = `FREE-${collection === "plush_charms_v1" ? "CHARM-" : ""}${username.toUpperCase().replace(/[._]+/g, "-").replace(/^-|-$/g, "")}`;
   for (let suffix = 1; suffix <= 100; suffix++) {
     const { data: existing, error: lookupError } = await db.from("creator_vip_invites")
-      .select(inviteFields).eq("username", username).maybeSingle();
+      .select(inviteFields).eq("username", username).eq("product_collection", collection).maybeSingle();
     if (lookupError) throw lookupError;
     if (existing) return existing;
 
@@ -71,7 +72,7 @@ async function reserveVipInvite(username: string) {
 
     const random = randomBytes(8).toString("hex").toUpperCase();
     const { data, error } = await db.from("creator_vip_invites").insert({
-      code: `VIP-${random.slice(0, 8)}-${random.slice(8)}`, username, discount_code: discount,
+      code: `VIP-${random.slice(0, 8)}-${random.slice(8)}`, username, product_collection: collection, discount_code: discount,
     }).select(inviteFields).single();
     if (!error) return data;
     if (error.code !== "23505") throw error;
@@ -79,16 +80,22 @@ async function reserveVipInvite(username: string) {
   throw new Error("No available discount code for this TikTok username.");
 }
 
-export async function issueVipInvite(username: string) {
-  const invite = await reserveVipInvite(username);
+export async function issueVipInvite(username: string, collection: VipProductCollection = "classics") {
+  if (!vipProductCollection(collection)) throw new Error("Choose a VIP product.");
+  const invite = await reserveVipInvite(username, collection);
   if (invite.activated_at) return (await syncVipRedemptions([invite]))[0];
 
   const db = mobileServiceClient();
   let activation: { sample_id: string | null; discount_mode: "native" | "function"; activated_at: string };
   try {
-    const discountId = await createCreatorSampleDiscountCode(invite.discount_code, `@${invite.username}`, "classics", { recoverExisting: true });
-    await saveVipLedgerSample(invite, discountId);
-    activation = { sample_id: invite.id, discount_mode: "function", activated_at: new Date().toISOString() };
+    // Charms use a single fixed-value discount for the selected charm, never a bundle.
+    if (collection === "plush_charms_v1") {
+      activation = { sample_id: null, discount_mode: "native", activated_at: new Date().toISOString() };
+    } else {
+      const discountId = await createCreatorSampleDiscountCode(invite.discount_code, `@${invite.username}`, "classics", { recoverExisting: true });
+      await saveVipLedgerSample(invite, discountId);
+      activation = { sample_id: invite.id, discount_mode: "function", activated_at: new Date().toISOString() };
+    }
   } catch (error) {
     if (!(error instanceof Error) || !/Shop must be on a Shopify Plus plan to activate functions from a custom app/i.test(error.message)) throw error;
     activation = { sample_id: null, discount_mode: "native", activated_at: new Date().toISOString() };
@@ -104,28 +111,28 @@ export async function issueVipInvite(username: string) {
   return activated;
 }
 
-async function saveVipLedgerSample(invite: { id: string; username: string; discount_code: string; created_at: string }, discountId: string) {
+async function saveVipLedgerSample(invite: { id: string; username: string; discount_code: string; created_at: string; product_collection: VipProductCollection }, discountId: string) {
   const db = mobileServiceClient();
   const { error: ledgerError } = await db.from("creator_free_samples").upsert({
     id: invite.id,
     creator_name: `@${invite.username}`,
     creator_url: `https://www.tiktok.com/@${invite.username}`,
     sample_code: invite.discount_code,
-    product_collection: "classics",
+    product_collection: invite.product_collection,
     shopify_discount_id: discountId,
     given_at: invite.created_at,
-    notes: "VIP Creator Program",
+    notes: invite.product_collection === "plush_charms_v1" ? "VIP Plush Charm Creator Program - one charm" : "VIP Creator Program",
   }, { onConflict: "id", ignoreDuplicates: true });
   if (ledgerError) throw ledgerError;
 }
 
-export async function checkVipInvite(value: unknown) {
+export async function checkVipInvite(value: unknown, collection: VipProductCollection = "classics") {
   const code = inviteCode(value);
   if (!code) return { error: "invalid_invite" };
   const { data, error } = await mobileServiceClient().from("creator_vip_invites")
     .select(inviteFields).eq("code", code).maybeSingle();
   if (error) throw error;
-  if (!data) return { error: "invalid_invite" };
+  if (!data || data.product_collection !== collection) return { error: "invalid_invite" };
   const [invite] = await syncVipRedemptions([data]);
   if (invite.redeemed_at) return { error: "used_invite" };
   if (!isVipInviteReady(invite)) return { error: "invalid_invite" };
@@ -138,7 +145,7 @@ export async function checkVipInvite(value: unknown) {
   };
 }
 
-export async function registerVipCreator(input: { invite?: unknown; name?: unknown; phone?: unknown; consent?: unknown }) {
+export async function registerVipCreator(input: { invite?: unknown; name?: unknown; phone?: unknown; consent?: unknown; productCollection?: VipProductCollection }) {
   const code = inviteCode(input.invite);
   if (!code) return { error: "invalid_invite" };
   const name = typeof input.name === "string" ? input.name.trim() : "";
@@ -149,7 +156,7 @@ export async function registerVipCreator(input: { invite?: unknown; name?: unkno
   const { data: previous, error: readError } = await db.from("creator_vip_invites")
     .select(inviteFields).eq("code", code).maybeSingle();
   if (readError) throw readError;
-  if (!previous) return { error: "invalid_invite" };
+  if (!previous || previous.product_collection !== (input.productCollection ?? "classics")) return { error: "invalid_invite" };
   const [invite] = await syncVipRedemptions([previous]);
   if (invite.redeemed_at) return { error: "used_invite" };
   if (!isVipInviteReady(invite)) return { error: "invalid_invite" };
@@ -165,10 +172,11 @@ export async function registerVipCreator(input: { invite?: unknown; name?: unkno
   return { error: "used_invite" };
 }
 
-export async function claimVipProduct(input: { invite?: unknown; claimToken?: unknown; product?: unknown }) {
+export async function claimVipProduct(input: { invite?: unknown; claimToken?: unknown; product?: unknown; productCollection?: VipProductCollection }) {
   const code = inviteCode(input.invite);
   const token = input.claimToken;
-  const product = vipProductHandle(input.product);
+  const collection = input.productCollection ?? "classics";
+  const product = vipProductHandle(input.product, collection);
   if (!code || !product || typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token) ||
       !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(vipClaimToken(code), "hex"))) return { error: "invalid_invite" };
 
@@ -176,7 +184,7 @@ export async function claimVipProduct(input: { invite?: unknown; claimToken?: un
   const { data: previous, error: readError } = await db.from("creator_vip_invites")
     .select(inviteFields).eq("code", code).eq("discount_mode", "native").not("registered_at", "is", null).maybeSingle();
   if (readError) throw readError;
-  if (!previous) return { error: "invalid_invite" };
+  if (!previous || previous.product_collection !== collection) return { error: "invalid_invite" };
   const [current] = await syncVipRedemptions([previous]);
   if (current.redeemed_at) return { error: "used_invite" };
   const { data: reserved, error: reserveError } = await db.from("creator_vip_invites")

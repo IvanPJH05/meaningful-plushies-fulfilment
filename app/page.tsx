@@ -1,4 +1,6 @@
 "use client";
+import { ShirtCustomisationWorkspace } from "../components/shirt-customisation-workspace";
+import "./shirt-workspace.css";
 import { OrderDeliverySection } from "../components/order-delivery-section";
 import { OrderPackingVideos } from "../components/order-packing-videos";
 import { productionBatchLabel } from "@/lib/production-tracking";
@@ -133,7 +135,7 @@ const ProductionTrackingWorkspace = dynamic(() => import("../components/producti
 const ProductionOrderTracking = dynamic(() => import("../components/production-order-tracking").then(module => module.ProductionOrderTracking), { loading: () => <WorkspaceLoading /> });
 
 type View =
-  | "orders" | "fulfilment" | "packing_slips" | "print_envelope" | "nfc_card" | "import" | "tiktok_shop" | "fulfilled" | "history" | "settings" | "meta_capi" | "stock" | "sales_report"
+  | "orders" | "fulfilment" | "packing_slips" | "shirt_customisation" | "print_envelope" | "nfc_card" | "import" | "tiktok_shop" | "fulfilled" | "history" | "settings" | "meta_capi" | "stock" | "sales_report"
   | "accounting_dashboard" | "accounting_documents" | "accounting_transactions" | "accounting_csv_import" | "accounting_profit_loss" | "accounting_balance_sheet"
   | "accounting_cash_flow" | "accounting_owner_equity" | "accounting_operating_costs" | "accounting_general_ledger" | "accounting_trial_balance" | "accounting_payable" | "accounting_receivable"
   | "accounting_other_income"
@@ -658,7 +660,7 @@ function cogsAccountForInventoryItem(itemName: string) {
 }
 const processorAccounts = ["Xendit", "Stripe", "TikTok"] as const;
 
-const fulfilmentViews: readonly View[] = ["orders", "fulfilment", "packing_slips", "print_envelope", "nfc_card", "import", "tiktok_shop", "fulfilled"];
+const fulfilmentViews: readonly View[] = ["orders", "fulfilment", "packing_slips", "shirt_customisation", "print_envelope", "nfc_card", "import", "tiktok_shop", "fulfilled"];
 const accountingViews: readonly View[] = [
   "accounting_dashboard",
   "accounting_bank_reconciliation",
@@ -864,6 +866,7 @@ const fulfilmentNavItems: NavItem[] = [
   { view: "orders", label: "Orders", icon: "orders" },
   { view: "fulfilment", label: "Fulfilment", icon: "fulfilment" },
   { view: "packing_slips", label: "Packing Slips", icon: "packing" },
+  { view: "shirt_customisation", label: "Shirt Customisation", icon: "packing" },
   { view: "print_envelope", label: "Print Envelope", icon: "envelope" },
   { view: "nfc_card", label: "NFC Card", icon: "report" },
   { view: "import", label: "CSV Import", icon: "import" },
@@ -6353,7 +6356,7 @@ function Home() {
         onMoveIdeaToPlanned={moveContentIdeaToPlanned}
       />}
 
-      {workspace === "fulfilment" && view !== "import" && view !== "tiktok_shop" && view !== "packing_slips" && view !== "print_envelope" && view !== "nfc_card" && view !== "history" && view !== "settings" && view !== "stock" && view !== "sales_report" && <>
+      {workspace === "fulfilment" && view !== "import" && view !== "tiktok_shop" && view !== "packing_slips" && view !== "shirt_customisation" && view !== "print_envelope" && view !== "nfc_card" && view !== "history" && view !== "settings" && view !== "stock" && view !== "sales_report" && <>
         {view === "orders" && <section className="stats">
           <Stat label={t("Active orders")} value={counts.total} color="navy" />
           <Stat label={t("Uploading audio")} value={counts.voice} color="orange" />
@@ -6462,7 +6465,8 @@ function Home() {
         </div>
       </details></section>}
 
-      {view === "packing_slips" && <section className="packing-page">
+      {view === "shirt_customisation" && <ShirtCustomisationWorkspace token={session.token} />}
+          {view === "packing_slips" && <section className="packing-page">
         <div className="packing-controls card">
           <div className="packing-manual"><div><h3>{t("Speaker tags")}</h3><p>{t("20 × 10 mm labels: order number on top, chosen character underneath. Print at actual size (100%).")}</p></div><button type="button" className="button secondary" disabled={!packingOrders.length || Boolean(documentTask)} onClick={() => void printSpeakerTags()}>{t("Print speaker tags")}</button></div>
           <div className="packing-manual"><div><h2>{t("Choose orders to print")}</h2><p>{t("Enter order IDs separated by commas or spaces, or select orders from the list below.")}</p></div><div className="manual-entry"><input value={manualOrderIds} onChange={(event) => setManualOrderIds(event.target.value)} onKeyDown={(event) => event.key === "Enter" && selectManualOrders()} placeholder={t("Example: 1359, 1360, 1361")} /><button className="button primary" onClick={selectManualOrders}>{t("Add order IDs")}</button></div></div>
@@ -9508,7 +9512,7 @@ function CreatorProgramWorkspacePage({
     if (!creatorName || !sampleCode) {
       return setMessage("Add the creator name and the code you gave them.");
     }
-    const sampleCodes = freeCreatorSampleForm.productCollection === "plush_charms_v1" ? [`${sampleCode}-1`, `${sampleCode}-2`] : [sampleCode];
+    const sampleCodes = [sampleCode];
     if (freeCreatorSamples.some((sample) => sampleCodes.includes(sample.sampleCode.trim().toUpperCase()))) {
       return setMessage("This creator sample discount code is already logged.");
     }
@@ -9682,6 +9686,7 @@ function CreatorProgramWorkspacePage({
   function freeCreatorSampleMessage(bundle: FreeCreatorSampleBundle) {
     const codes = bundle.samples.map((sample) => sample.sampleCode.trim().toUpperCase());
     if (bundle.productCollection === "plush_charms_v1") {
+      if (codes.length === 1) return `${freeCreatorSampleProductLinks.plush_charms_v1}\n\nHere is your code:\n${codes[0]}\n\nCustomise your Meaningful Plush Charm and use this code at checkout for 100% off one charm, including free shipping.`;
       return `${freeCreatorSampleProductLinks.plush_charms_v1}\n\nhere is your code:\n${codes[0] ?? ""}\nHere is your partner's code:\n${codes[1] ?? ""}\n\nYou can customise your meaningful plush charm here. Send the link and 2nd code to your partner, so that both of you can surprise each other🤭. Checkout like usual and use the code at checkout to get the plush charm for 100% off, including free shipping.`;
     }
     return `${freeCreatorSampleProductLinks.classics}\n\nhere is your code:\n${codes[0] ?? ""}\n\nyou can checkout like usual, and use the code at checkout to get 100% off your meaningful plushie, including free shipping.`;
@@ -9716,7 +9721,7 @@ function CreatorProgramWorkspacePage({
   const freeCreatorSampleCodeRows = useMemo(() => freeCreatorSampleBundles.map((bundle) => {
     const ordersUsingCode = bundle.samples.reduce((count, sample) => count + freeCreatorSampleClaims(sample.sampleCode).length, 0);
     const pairedCreators = bundle.samples.filter((sample) => freeCreatorSampleOrder(sample)).length;
-    return { code: bundle.productCollection === "plush_charms_v1" ? `${bundle.baseCode} · 2 codes` : bundle.baseCode, creatorsGiven: 1, pairedCreators, ordersUsingCode };
+    return { code: bundle.samples.length > 1 ? `${bundle.baseCode} · ${bundle.samples.length} codes` : bundle.baseCode, creatorsGiven: 1, pairedCreators, ordersUsingCode };
   }).sort((left, right) => right.ordersUsingCode - left.ordersUsingCode || left.code.localeCompare(right.code)), [freeCreatorSampleBundles, orders]);
 
   async function saveOwnPayoutInfo(event: FormEvent) {
@@ -9798,7 +9803,7 @@ function CreatorProgramWorkspacePage({
       <CreatorVipInvitations token={session.token} />
       <section className="creator-sample-ledger-layout">
         <form className="creator-form card creator-sample-entry-form" onSubmit={saveFreeCreatorSample}>
-          <div className="accounting-form-heading"><div><h3>{t("New sample record")}</h3><p>{t("Choose the collection. Classics creates one code; Plush Charms creates two one-use codes. Each code makes only one item from that collection free, with free shipping.")}</p></div></div>
+          <div className="accounting-form-heading"><div><h3>{t("New sample record")}</h3><p>{t("Choose the collection. Create one one-use code for one plushie or one Plush Charm, including free shipping.")}</p></div></div>
           <div className="creator-sample-form-fields">
             <label>{t("Creator")}<input value={freeCreatorSampleForm.creatorName} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, creatorName: event.target.value }))} placeholder={t("Creator name or handle")} /></label>
             <fieldset className="creator-sample-collection-picker">
@@ -9808,15 +9813,15 @@ function CreatorProgramWorkspacePage({
                   <span className="creator-sample-collection-count">1</span><span><strong>{t("Meaningful Plushies")}</strong><small>{t("Classics · one code")}</small></span>
                 </button>
                 <button type="button" className={freeCreatorSampleForm.productCollection === "plush_charms_v1" ? "selected" : ""} aria-pressed={freeCreatorSampleForm.productCollection === "plush_charms_v1"} onClick={() => setFreeCreatorSampleForm((current) => ({ ...current, productCollection: "plush_charms_v1" }))}>
-                  <span className="creator-sample-collection-count">2</span><span><strong>{t("Plush Charms V1")}</strong><small>{t("Two codes · one charm each")}</small></span>
+                  <span className="creator-sample-collection-count">1</span><span><strong>{t("Plush Charms V1")}</strong><small>{t("One code · one charm")}</small></span>
                 </button>
               </div>
-              <p>{freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("Your base code will create two one-use codes, ending in -1 and -2.") : t("One one-use code for a Classic plushie, including free shipping.")}</p>
+              <p>{freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("One one-use code for one Plush Charm, including free shipping.") : t("One one-use code for a Classic plushie, including free shipping.")}</p>
             </fieldset>
             <label>{t("Discount code")}{freeCreatorSampleForm.productCollection === "plush_charms_v1" && <small>{t("We will create -1 and -2 automatically.")}</small>}<input value={freeCreatorSampleForm.sampleCode} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, sampleCode: event.target.value.toUpperCase() }))} placeholder={t("FREE-IVAN10")} /></label>
             <label>{t("Creator link")}<input value={freeCreatorSampleForm.creatorUrl} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, creatorUrl: event.target.value }))} placeholder="https://www.tiktok.com/@creator" /></label>
             <label>{t("Notes")}<textarea value={freeCreatorSampleForm.notes} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, notes: event.target.value }))} placeholder={t("Sent link, waiting for order, etc.")} /></label>
-            <button className="button primary" type="submit" disabled={creatingFreeCreatorSample}>{creatingFreeCreatorSample ? <LoadingIndicator>{t("Creating Shopify code...")}</LoadingIndicator> : freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("Create 2 Plush Charm codes") : t("Create Classic Plushie code")}</button>
+            <button className="button primary" type="submit" disabled={creatingFreeCreatorSample}>{creatingFreeCreatorSample ? <LoadingIndicator>{t("Creating Shopify code...")}</LoadingIndicator> : freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("Create Plush Charm code") : t("Create Classic Plushie code")}</button>
           </div>
         </form>
         <section className="card accounting-table-card creator-sample-ledger-card">

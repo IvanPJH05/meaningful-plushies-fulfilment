@@ -1,5 +1,6 @@
 import { creatorUsername, isVipInviteReady, issueVipInvite, listVipInvites } from "@/lib/creator-vip";
 import { requireMobileSession } from "@/lib/mobile-api";
+import { vipProductCollection } from "@/lib/creator-vip-products";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -28,8 +29,10 @@ export async function POST(request: Request) {
   const input = await request.json().catch(() => null);
   const username = creatorUsername(input?.username);
   if (!username) return json({ error: "Enter a valid TikTok username." }, 422);
+  const collection = vipProductCollection(input?.productCollection);
+  if (!collection) return json({ error: "Choose Meaningful Plushie or Meaningful Plush Charm." }, 422);
   try {
-    const invitation = await issueVipInvite(username);
+    const invitation = await issueVipInvite(username, collection);
     if (!invitation.redeemed_at && !isVipInviteReady(invitation)) return json({ error: "This invitation’s sample code was removed from the ledger." }, 409);
     return json({ invitation: { ...invitation, ready: isVipInviteReady(invitation) } });
   } catch (error) {

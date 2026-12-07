@@ -1,0 +1,69 @@
+diff --git a/lib/customisation.ts b/lib/customisation.ts
+index 31f4a25..2376470 100644
+--- a/lib/customisation.ts
++++ b/lib/customisation.ts
+@@ -53,6 +53,8 @@ export const emptyCustomisationForm = (): CustomisationForm => ({
+   meaningfulNote: "",
+ });
+ 
++type BillyVipContact = { name: string; email: string; phone: string; address: string };
++
+ type SessionRow = {
+   id: string;
+   token_hash: string;
+@@ -68,7 +70,7 @@ type SessionRow = {
+   contact_email: string | null;
+   contact_phone: string | null;
+   status: "draft" | "pending_payment" | "awaiting_customisation" | "submitted" | "expired" | "cancelled";
+-  form_data: Partial<CustomisationForm> & { customisationPageUrl?: string; productType?: "plush_charm" | "snowy_charm" | string };
++  form_data: Partial<CustomisationForm> & { customisationPageUrl?: string; productType?: "plush_charm" | "snowy_charm" | string; billyVipContact?: string };
+   voice_storage_path: string | null;
+   google_drive_file_id?: string | null;
+   google_drive_file_name?: string | null;
+@@ -210,13 +212,14 @@ export async function createDeferredSession(input: {
+ }
+ 
+ /** Creates an already-completed customisation that will be attached when its cart item becomes an order. */
+-export async function createCompleteNowSession() {
++export async function createCompleteNowSession(vipContact?: BillyVipContact) {
+   const token = randomBytes(32).toString("base64url");
+   const { data, error } = await serviceClient().from(SESSION_TABLE).insert({
+     token_hash: hashToken(token),
+     token_cipher: encryptToken(token),
+     mode: "complete_now",
+     status: "pending_payment",
++    ...(vipContact ? { form_data: { billyVipContact: encryptToken(JSON.stringify(vipContact)) } } : {}),
+     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+   }).select("id").single();
+   if (error) throw new Error(error.message);
+@@ -256,10 +259,12 @@ export async function getPublicSession(token: string) {
+     return null;
+   }
+   if (!session.link_opened_at) await serviceClient().from(SESSION_TABLE).update({ link_opened_at: new Date().toISOString() }).eq("id", session.id);
++  const publicForm = { ...session.form_data };
++  delete publicForm.billyVipContact;
+   return {
+     status: session.status,
+     submitted: session.status === "submitted",
+-    form: session.form_data || {},
++    form: publicForm,
+     hasVoice: Boolean(session.voice_storage_path),
+   };
+ }
+@@ -706,8 +711,16 @@ export async function bindSessionsToOrders(input: { orderId: string; orderNumber
+     const plushCharm = isPlushCharmOrder({ ...order, productType: form.productType === "snowy_charm" ? "plush_charm" : String(form.productType || order.productType || "") });
+     const certificate = linkedCertificate(session, order.certificateCode, input.certificates?.[index] || fallbackCertificate);
+     const certificateCode = certificate.code;
++    const vipDetails: BillyVipContact | undefined = form.billyVipContact
++      ? JSON.parse(decryptToken(form.billyVipContact) || "null") || undefined : undefined;
+     return {
+       ...order,
++      ...(vipDetails ? {
++        customerName: order.customerName || vipDetails.name,
++        phone: order.phone || vipDetails.phone,
++        email: order.email || vipDetails.email,
++        address: order.address || vipDetails.address,
++      } : {}),
+       customisationSessionId: sessionId,
+       // A linked customisation changes the order payload. Mark it as newly
+       // updated so browser and mobile caches retrieve the restored details.

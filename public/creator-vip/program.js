@@ -7,107 +7,105 @@ const creatorForm = document.querySelector("#creator-signup-form");
 const creatorPhone = creatorForm.elements.phone;
 const creatorVideo = creatorApplication.querySelector("video");
 const creatorConfirmation = creatorApplication.querySelector(".creator-application__confirmation");
-const claimCode = document.querySelector("#creator-discount-code");
-const claimLink = document.querySelector("#creator-claim-customise");
-const customiserProducts = {
-  billy: { 5: "build-your-meaningful-plushie-wa-b-5s", 10: "build-your-meaningful-plushie-wa-b-10s", 20: "build-your-meaningful-plushie-wa-b-20s" },
-  hunnie: { 5: "build-your-meaningful-plushie-wa-h-5s", 10: "build-your-meaningful-plushie-wa-h-10s", 20: "hunnie-wa-order" },
-  tootsie: { 5: "build-your-meaningful-plushie-wa-t-5s", 10: "build-your-meaningful-plushie-wa-t-10s", 20: "tootsie-wa-order" },
-  dragon: { 5: "build-your-meaningful-plushie-wa-d-5s", 10: "build-your-meaningful-plushie-wa-d-10s", 20: "dragon-warrior-wa-order" },
-};
+const shirtStep = document.querySelector("#creator-shirt-step");
+const shirtEditor = shirtStep.querySelector("meaningful-tee-customizer");
+const speakerStep = document.querySelector("#creator-speaker-step");
+const saveShirt = document.querySelector("#creator-save-shirt");
+const claimStatus = document.querySelector("#creator-claim-status");
 let signupSession;
 let verifiedInvite = "";
-let nativeClaimToken;
-let lockedProduct = "";
-let openingCheckout = false;
+let registration;
+let savedShirt;
+let claiming = false;
 
-const claimMessage = document.createElement("p");
-claimMessage.setAttribute("role", "alert");
-claimMessage.hidden = true;
-claimLink.before(claimMessage);
-const editDetailsButton = document.createElement("button");
-editDetailsButton.type = "button";
-editDetailsButton.className = "creator-application__submit";
-editDetailsButton.textContent = localized("Edit your details", "Sunting maklumat anda");
-creatorConfirmation.append(editDetailsButton);
-editDetailsButton.addEventListener("click", () => {
-  creatorConfirmation.hidden = true;
-  creatorForm.hidden = false;
-  creatorApplication.scrollTop = 0;
-  creatorForm.elements.name.focus();
-});
-
-function selectedProduct() {
-  const character = creatorConfirmation.querySelector('[name="claim-character"]:checked')?.value;
-  const length = creatorConfirmation.querySelector('[name="claim-length"]:checked')?.value;
-  return customiserProducts[character]?.[length];
+function showClaimError(message = "") {
+  claimStatus.textContent = message;
+  claimStatus.hidden = !message;
 }
 
-function updateClaimLink() {
-  const product = selectedProduct();
-  if (openingCheckout || !product || !claimCode.textContent || (lockedProduct && product !== lockedProduct)) {
-    claimLink.removeAttribute("href");
-    claimLink.setAttribute("aria-disabled", "true");
+function showDesignStep() {
+  speakerStep.hidden = true;
+  shirtStep.hidden = false;
+  showClaimError();
+  creatorApplication.scrollTop = 0;
+  creatorConfirmation.setAttribute("aria-labelledby", "creator-discount-heading");
+  document.querySelector("#creator-discount-heading").focus();
+}
+
+document.querySelector("#creator-edit-shirt").addEventListener("click", showDesignStep);
+
+saveShirt.addEventListener("click", async () => {
+  const draft = shirtEditor.getPrintDraft?.();
+  showClaimError();
+  const cart = window.MPCustomisationCart;
+  if (!draft || !cart) {
+    showClaimError(localized("The shirt editor is still loading. Try again.", "Penyesuai baju masih dimuatkan. Cuba lagi."));
     return;
   }
-  const path = `${malay ? "/ms" : ""}/products/${product}`;
-  const url = new URL(nativeClaimToken ? path : `/discount/${encodeURIComponent(claimCode.textContent)}`, location.origin);
-  if (!nativeClaimToken) url.searchParams.set("redirect", path);
-  claimLink.href = url;
-  claimLink.removeAttribute("aria-disabled");
-}
-
-creatorConfirmation.addEventListener("change", updateClaimLink);
-
-function lockProduct(product) {
-  lockedProduct = product;
-  for (const [character, lengths] of Object.entries(customiserProducts)) {
-    for (const [length, handle] of Object.entries(lengths)) {
-      if (handle !== product) continue;
-      creatorConfirmation.querySelector(`[name="claim-character"][value="${character}"]`).checked = true;
-      creatorConfirmation.querySelector(`[name="claim-length"][value="${length}"]`).checked = true;
-    }
-  }
-  creatorConfirmation.querySelectorAll('input[type="radio"]').forEach(input => { input.disabled = true; });
-}
-
-claimLink.addEventListener("click", async event => {
-  if (!nativeClaimToken) return;
-  event.preventDefault();
-  const product = selectedProduct();
-  if (openingCheckout || !product || (lockedProduct && product !== lockedProduct)) return;
-  const destination = claimLink.href;
-  openingCheckout = true;
-  claimMessage.textContent = localized("Preparing your free plushie and shipping…", "Sedang menyediakan plushie dan penghantaran percuma…");
-  claimMessage.hidden = false;
-  updateClaimLink();
+  const message = cart.shirtValidationMessage(draft);
+  if (message) { showClaimError(message); return; }
+  saveShirt.disabled = true;
+  shirtEditor.inert = true;
   try {
-    const response = await fetch(new URL("?action=claim", location.href), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ invite: verifiedInvite, claimToken: nativeClaimToken, product }),
+    const sheet = await shirtEditor.createPrintSheet(draft, "");
+    const pdf = await shirtEditor.createPrintPdf(sheet);
+    const nextShirt = { draft, printFile: new File([pdf], "billy-shirt-print.pdf", { type: "application/pdf" }) };
+    await cart.saveCreatorShirt(draft.designId, nextShirt);
+    const response = await fetch(new URL("?action=save-shirt", location.href), {
+      method: "POST", headers: { "Content-Type": "image/png", "x-shirt-creator-invite": verifiedInvite }, body: sheet,
     });
-    const result = await response.json().catch(() => null);
-    if (result?.error === "used_invite") throw new Error(signupErrors.used_invite);
-    if (result?.error === "product_already_selected") throw new Error(localized("A plushie has already been selected. Reopen your invitation to continue with it.", "Plushie telah dipilih. Buka semula jemputan anda untuk meneruskan."));
-    if (!response.ok || !result?.discount || !result.shippingDiscount) {
-      throw new Error(localized("Your discounts could not be prepared. Select the same plushie and try again.", "Diskaun anda belum dapat disediakan. Pilih plushie yang sama dan cuba lagi."));
-    }
-    lockProduct(product);
-    const cart = await fetch(`${malay ? "/ms" : ""}/cart/update.js`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ discount: `${result.discount},${result.shippingDiscount}` }),
-    });
-    if (!cart.ok) throw new Error(localized("Could not apply your discounts. Please try again.", "Diskaun anda tidak dapat digunakan. Sila cuba lagi."));
-    if (creatorApplication.open) location.assign(destination);
+    const queued = await response.json();
+    if (!response.ok || !queued.reference) throw new Error(queued.error || "The print queue did not confirm your design.");
+    nextShirt.printReference = queued.reference;
+    savedShirt = nextShirt;
+    shirtStep.hidden = true;
+    speakerStep.hidden = false;
+    creatorApplication.scrollTop = 0;
+    creatorConfirmation.setAttribute("aria-labelledby", "creator-speaker-heading");
+    document.querySelector("#creator-speaker-heading").focus();
   } catch (error) {
-    claimMessage.textContent = error instanceof Error && error.message
-      ? error.message : localized("Could not open customisation. Please try again.", "Penyesuaian tidak dapat dibuka. Sila cuba lagi.");
+    showClaimError(error instanceof Error ? error.message : localized("Your shirt could not be saved. Try again.", "Baju anda tidak dapat disimpan. Cuba lagi."));
   } finally {
-    openingCheckout = false;
-    updateClaimLink();
+    saveShirt.disabled = false;
+    shirtEditor.inert = false;
   }
 });
 
+speakerStep.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (claiming || !savedShirt || !registration) return;
+  const duration = speakerStep.elements.duration.value;
+  if (!/^(5|10|20)$/.test(duration)) return;
+  const product = "build-your-meaningful-plushie-wa-b-" + duration + "s";
+  const button = speakerStep.querySelector("[type=submit]");
+  const { signal } = signupSession;
+  claiming = true;
+  speakerStep.inert = true;
+  showClaimError();
+  try {
+    const result = registration.claimToken ? await submitSignupStep(speakerStep, "?action=claim", {
+      invite: verifiedInvite, claimToken: registration.claimToken, product, shirt: true,
+    }) : registration;
+    if (!result || signal.aborted) return;
+    button.disabled = true;
+    if (!result.shirtDiscount) throw new Error(localized("The free shirt discount could not be prepared. Please try again.", "Diskaun baju percuma belum dapat disediakan. Sila cuba lagi."));
+    const discounts = [result.discount, result.shirtDiscount, result.shippingDiscount].filter(Boolean);
+    const cart = window.MPCustomisationCart;
+    const base = malay ? "/ms" : "/";
+    await cart.saveCreatorShirt(savedShirt.draft.designId, { ...savedShirt, duration, discounts });
+    await cart.applyCreatorDiscounts(discounts, window.fetch.bind(window), base);
+    if (signal.aborted) return;
+    const destination = new URL(base.replace(/\/$/, "") + "/products/" + product, location.origin);
+    destination.searchParams.set("mp_creator_shirt", savedShirt.draft.designId);
+    location.assign(destination.href);
+  } catch (error) {
+    showClaimError(error instanceof Error ? error.message : signupErrors.unavailable);
+  } finally {
+    button.disabled = false;
+    speakerStep.inert = false;
+    claiming = false;
+  }
+});
 const signupErrors = {
   invalid_invite: localized("That invitation code is invalid. Check the code we sent you.", "Kod jemputan tidak sah. Semak kod yang kami hantar."),
   used_invite: localized("Your product discount has already been redeemed on an order.", "Diskaun produk anda telah ditebus dalam pesanan."),
@@ -117,7 +115,7 @@ const signupErrors = {
 };
 
 function showSignupError(form, message) {
-  const feedback = form.querySelector('[role="alert"]');
+  const feedback = form.querySelector('[role="alert"]') || claimStatus;
   feedback.textContent = message;
   feedback.hidden = !message;
 }
@@ -177,22 +175,25 @@ creatorApplication.addEventListener("close", () => {
 creatorPhone.addEventListener("input", () => creatorPhone.setCustomValidity(""));
 
 function showCreatorConfirmation(result) {
+  const reservedDuration = result.selectedProduct?.match(/^build-your-meaningful-plushie-wa-b-(5|10|20)s$/)?.[1];
+  if (result.selectedProduct && !reservedDuration) {
+    showSignupError(creatorForm.hidden ? inviteForm : creatorForm, localized(
+      "This invitation is already reserved for another plushie. Contact Meaningful Plushies to switch to Billy.",
+      "Jemputan ini sudah ditempah untuk plushie lain. Hubungi Meaningful Plushies untuk bertukar kepada Billy.",
+    ));
+    return;
+  }
+  registration = result;
   creatorVideo.pause();
   inviteForm.hidden = true;
   creatorForm.hidden = true;
-  claimCode.textContent = result.discount;
-  nativeClaimToken = result.claimToken;
-  if (nativeClaimToken) {
-    document.querySelector("#creator-discount-heading").textContent = localized("Your 100% off code is reserved", "Kod diskaun 100% anda telah ditempah");
-    document.querySelector(".creator-claim p").textContent = localized("Choose your plushie and voice length to apply your free plushie and shipping discounts.", "Pilih plushie dan tempoh suara untuk menggunakan diskaun plushie dan penghantaran percuma.");
-    if (result.selectedProduct) lockProduct(result.selectedProduct);
-  }
-  updateClaimLink();
   creatorConfirmation.hidden = false;
-  creatorApplication.scrollTop = 0;
-  document.querySelector("#creator-discount-heading").focus();
+  for (const radio of speakerStep.elements.duration) {
+    radio.disabled = Boolean(reservedDuration && radio.value !== reservedDuration);
+    radio.checked = radio.value === reservedDuration;
+  }
+  showDesignStep();
 }
-
 inviteForm.addEventListener("submit", async event => {
   event.preventDefault();
   const invite = inviteForm.elements.invite.value;

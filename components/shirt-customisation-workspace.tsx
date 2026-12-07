@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+const endpoint = "/api/shirt-customisation";
+const capacity = { A4: 3, A1: 27 };
+const characters: Record<string, string> = { tootsie: "Tootsie", dinosaur: "Billy", hunnie: "Hunnie", "dragon-warrior": "Dragon Warrior" };
+type Paper = keyof typeof capacity;
+type Submission = { id: string; reference: string; character: string; submittedAt: string };
+
+async function check(response: Response) {
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || "The request could not be completed.");
+  }
+  return response;
+}
+
+export function ShirtCustomisationWorkspace({ token }: { token: string }) {
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [next, setNext] = useState<string>();
+  const [page, setPage] = useState<string[]>([]);
+  const [paper, setPaper] = useState<Paper>("A4");
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [pdf, setPdf] = useState<{ url: string; paper: Paper }>();
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const cursor = page.at(-1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const url = cursor ? `${endpoint}?before=${encodeURIComponent(cursor)}` : endpoint;
+    setBusy(true);
+    setNotice("");
+    fetch(url, { headers: { "x-dashboard-session": token }, signal: controller.signal })
+      .then(check).then(response => response.json()).then(data => {
+        setSubmissions(data.submissions);
+        setNext(data.next ?? undefined);
+        setSelected([]);
+      }).catch(error => {
+        if (!controller.signal.aborted) {
+          setSubmissions([]);
+          setSelected([]);
+          setNext(undefined);
+          setNotice(error.message);
+        }
+      }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
+    return () => controller.abort();
+  }, [token, cursor, refresh]);
+
+  useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
+
+  async function createLink() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await check(await fetch(`${endpoint}?action=invite`, {
+        method: "POST", headers: { "x-dashboard-session": token },
+      }));
+      const { invite, storefront } = await response.json();
+      const uploadPage = storefront ?? `${window.location.origin}/shirt-test/index.html`;
+      setInviteUrl(`${uploadPage}#invite=${invite}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not create a test link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generatePdf() {
+    setBusy(true);
+    setNotice("");
+    setPdf(undefined);
+    try {
+      const response = await check(await fetch(`${endpoint}?action=print`, {
+        method: "POST",
+        headers: { "x-dashboard-session": token, "Content-Type": "application/json" },
+        body: JSON.stringify({ paper, ids: submissions.filter(entry => selected.includes(entry.id)).map(entry => entry.id) }),
+      }));
+      setPdf({ url: URL.createObjectURL(await response.blob()), paper });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not prepare the print batch.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="shirt-workspace">
+    <div className="shirt-workspace-panel">
+      <div><h2>Test upload link</h2><p>Send this link to testers. It works for seven days and accepts up to 100 designs.</p></div>
+      <button type="button" className="button secondary" disabled={busy} onClick={createLink}>Create test link</button>
+      {inviteUrl && <div className="shirt-workspace-link">
+        <input aria-label="Test upload link" readOnly value={inviteUrl} onFocus={event => event.currentTarget.select()} />
+        <button type="button" className="button secondary" onClick={async () => {
+          try { await navigator.clipboard.writeText(inviteUrl); setNotice("Test link copied."); }
+          catch { setNotice("Select and copy the URL from the link field."); }
+        }}>Copy link</button>
+        <a href={inviteUrl} target="_blank" rel="noreferrer">Open customiser</a>
+      </div>}
+    </div>
+    <div className="shirt-workspace-panel">
+      <div><h2>Shirt print queue</h2><p>Select up to 54 designs. Print at 100% / Actual Size.</p></div>
+      <button type="button" className="button secondary" disabled={busy} onClick={() => { setPage([]); setRefresh(value => value + 1); }}>Refresh queue</button>
+      <div className="shirt-workspace-actions">
+        <label>Paper <select value={paper} disabled={busy} onChange={event => setPaper(event.target.value as Paper)}>
+          <option value="A4">A4 · 3 per sheet</option><option value="A1">A1 · 27 per sheet</option>
+        </select></label>
+        <button type="button" className="button secondary" disabled={busy || !submissions.length} onClick={() => {
+          const first = submissions.slice(0, capacity[paper]).map(item => item.id);
+          setSelected(first);
+        }}>Select one sheet</button>
+        <button type="button" className="button primary" disabled={busy || !selected.length} onClick={generatePdf}>
+          Generate PDF ({selected.length})
+        </button>
+      </div>
+      <table className="shirt-workspace-table">
+        <thead><tr><th>Select</th><th>Reference</th><th>Character</th><th>Received</th></tr></thead>
+        <tbody>{submissions.map(item => <tr key={item.id}>
+          <td><input type="checkbox" aria-label={`Select ${item.reference}`} disabled={busy || selected.length >= 54 && !selected.includes(item.id)}
+            checked={selected.includes(item.id)} onChange={event => {
+              const checked = event.currentTarget.checked;
+              setSelected(current => checked ? [...current, item.id] : current.filter(id => id !== item.id));
+            }} /></td>
+          <td>{item.reference}</td><td>{characters[item.character]}</td>
+          <td>{new Intl.DateTimeFormat("en-MY", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kuala_Lumpur" }).format(new Date(item.submittedAt))}</td>
+        </tr>)}</tbody>
+      </table>
+      {!submissions.length && <p>{busy ? "Loading shirt designs…" : "No test designs on this page yet."}</p>}
+      {(cursor || next) && <div className="shirt-workspace-actions">
+        <button type="button" className="button secondary" disabled={busy || !cursor} onClick={() => setPage(value => value.slice(0, -1))}>Newer designs</button>
+        <button type="button" className="button secondary" disabled={busy || !next} onClick={() => { if (next) setPage(value => [...value, next]); }}>Older designs</button>
+      </div>}
+    </div>
+    <p role="status">{notice}</p>
+    {pdf && <div className="shirt-workspace-panel">
+      <h2>{pdf.paper} print preview</h2>
+      <a href={pdf.url} download={`shirt-tests-${pdf.paper}.pdf`}>Download PDF</a>
+      <iframe className="shirt-workspace-pdf" src={pdf.url} title="Shirt print batch PDF" />
+    </div>}
+  </section>;
+}

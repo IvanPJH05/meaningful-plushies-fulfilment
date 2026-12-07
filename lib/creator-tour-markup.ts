@@ -99,6 +99,27 @@ export const creatorTourMarkup = `
     </div>
   </article>
   </div></div>
+  <section id="farm-shirt-demo" class="mp-farm-shirt-demo" aria-labelledby="farm-shirt-title">
+    <div class="mp-farm-shirt-demo__intro">
+      <p class="mp-farm-shirt-demo__badge">New In</p>
+      <h2 id="farm-shirt-title">Design Billy’s Shirt</h2>
+      <p>Try adding a photo to the front and a name or message to the back.</p>
+    </div>
+    <meaningful-tee-customizer
+      data-external-total
+      data-product-id="creator-shirt-demo"
+      data-character="dinosaur"
+      data-preview-shirt="yes"
+      data-base-price="12500"
+      data-shirt-variant-id="50099395887175"
+      data-shirt-price="4400"
+      data-front="__CREATOR_SHIRT_DEMO__/assets/dinosaur-front.jpg"
+      data-side="__CREATOR_SHIRT_DEMO__/assets/dinosaur-side.jpg"
+      data-back="__CREATOR_SHIRT_DEMO__/assets/dinosaur-back.jpg"
+      data-logo="__CREATOR_SHIRT_DEMO__/assets/meaningful-plushies-logo.webp"
+      data-styles="__CREATOR_SHIRT_DEMO__/assets/tee-customizer.css"
+    ></meaningful-tee-customizer>
+  </section>
   <section id="farm-reviews" class="mp-farm-reviews" aria-labelledby="farm-reviews-title" style="--review-ratio:5 / 7;--review-fit:contain;--review-bg:#d4effd;--review-width:62vw">
   <p>What customers think
 </p>
@@ -843,6 +864,7 @@ __CREATOR_PROGRAM__
 
     const idIndex = scenes.findIndex((scene) => scene.id === 'farm-id');
     const mediaStart = idIndex >= 0 ? idIndex : scenes.findIndex((scene) => scene.id === 'farm-speakers');
+    const shirtDemo = farm.querySelector('#farm-shirt-demo');
     const reviews = farm.querySelector('#farm-reviews');
     const creatorProgram = farm.querySelector('#creator-program');
 
@@ -1097,7 +1119,8 @@ __CREATOR_PROGRAM__
       cancelArrowScroll();
       const direction = Number(button.dataset.direction);
       const behavior = preference.matches ? 'instant' : 'smooth';
-      const items = [...scenes, reviews, creatorProgram];
+      const sections = [shirtDemo, reviews, creatorProgram];
+      const items = [...scenes, ...sections];
 
       if (!farm.classList.contains('mp-farm-enhanced')) {
         const firstBelow = items.findIndex((item) => item.getBoundingClientRect().top > 81);
@@ -1109,12 +1132,12 @@ __CREATOR_PROGRAM__
       const timeline = getTimeline();
       const storyTop = story.getBoundingClientRect().top;
       const position = getPosition(timeline, -storyTop);
-      const current = creatorProgram.getBoundingClientRect().top <= 8 ? scenes.length + 1
-        : reviews.getBoundingClientRect().top <= 8 ? scenes.length
+      const sectionIndex = sections.findLastIndex((section) => section.getBoundingClientRect().top <= 8);
+      const current = sectionIndex >= 0 ? scenes.length + sectionIndex
         : -storyTop < timeline.introDistance ? -1 : Math.min(scenes.length - 1, Math.floor(position));
       const next = current + direction;
 
-      if (next === scenes.length || next === scenes.length + 1) {
+      if (next >= scenes.length && next < items.length) {
         scrollToItem(window.scrollY + items[next].getBoundingClientRect().top, 1800);
         return;
       }

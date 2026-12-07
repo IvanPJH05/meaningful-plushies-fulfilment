@@ -516,6 +516,7 @@
 .creator-vip-admin h3, .creator-vip-admin p { margin: 0; }
 .creator-vip-admin form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .creator-vip-admin form input { flex: 0 1 240px; min-width: 0; }
+.creator-vip-admin form select { max-width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; color: inherit; }
 .creator-vip-admin__list { overflow-x: auto; }
 .creator-vip-admin__list table { width: 100%; border-collapse: collapse; text-align: left; }
 .creator-vip-admin__list :is(th, td) { padding: 8px; border-bottom: 1px solid #e1e8ec; }

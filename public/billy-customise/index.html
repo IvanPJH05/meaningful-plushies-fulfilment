@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en-MY">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://joaoirpegnkexmktylop.supabase.co; img-src 'self' blob: data: https://cdn.shopify.com https://meaningful-plushies-fulfilment.vercel.app; media-src 'self' blob: https://cdn.shopify.com https://meaningful-plushies-fulfilment.vercel.app; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>Customise Billy | Meaningful Plushies</title>
+  <link rel="stylesheet" href="billy.css">
+  <script src="cart.js" defer></script>
+  <script src="../shirt-test/assets/tee-customizer.js" defer></script>
+  <script src="billy.js" defer></script>
+</head>
+<body>
+  <header class="store-header">
+    <details class="store-menu">
+      <summary aria-label="Menu"><span aria-hidden="true">☰</span></summary>
+      <nav aria-label="Store"><a href="/">Home</a><a href="/pages/product-selector">Plushie Builder</a></nav>
+    </details>
+    <a class="brand" href="/" aria-label="Meaningful Plushies home">
+      <img src="https://cdn.shopify.com/s/files/1/0634/4438/5863/files/Front_outside_29x17_19.png?v=1769069990&amp;width=320" width="125" height="50" alt="Meaningful Plushies">
+    </a>
+    <a class="cart-link" href="/cart" aria-label="Cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 12H4L5 8Zm4 0V6a3 3 0 0 1 6 0v2"/></svg></a>
+  </header>
+  <main class="layout">
+    <header class="summary">
+      <h1>Order Summary</h1>
+      <video id="summary-video" width="1280" height="720" src="https://cdn.shopify.com/videos/c/vp/db6814a2ec244727911996cbef96140f/db6814a2ec244727911996cbef96140f.HD-1080p-2.5Mbps-85631054.mp4" autoplay loop muted playsinline disablepictureinpicture aria-label="Billy order summary"></video>
+      <h2>Complete customisation</h2>
+      <button type="button" class="tutorial-link" id="open-tutorial">How to upload your voice</button>
+    </header>
+    <form id="customisation" action="/cart/add" data-local-demo>
+      <fieldset class="fields">
+        <section class="certificate" aria-label="Birth certificate">
+          <h3>Complete it now</h3>
+          <div class="certificate-fields">
+            <label>Plushie's Name<input name="plushName" required maxlength="17" placeholder="NAME YOUR PLUSHIE" autocapitalize="characters"></label>
+            <label>Plushie's Gender<select name="gender" required><option>Male</option><option>Female</option></select></label>
+            <label>Plushie's Birth Date<input name="birthDate" type="date" required></label>
+            <label>Plushie's Birth Place<input name="birthPlace" maxlength="20" placeholder="A meaningful place" required></label>
+            <label>Plushie's Favourite Person<input name="favouritePerson" maxlength="20" placeholder="A meaningful person" required></label>
+            <label>Plushie Belongs To<input name="belongsTo" maxlength="20" placeholder="The plushie's owner" required></label>
+            <label>Meaningful Note<textarea name="meaningfulNote" rows="3" maxlength="500" required placeholder="A message for the plushie's owner"></textarea></label>
+          </div>
+        </section>
+        <section class="voice" aria-label="Voice message">
+          <div class="voice-controls">
+            <button id="select-record" class="voice-option" type="button" aria-pressed="false">Record voice</button>
+            <button id="select-upload" class="voice-option" type="button" aria-pressed="false">Upload audio</button>
+          </div>
+          <div class="voice-panel">
+            <button id="record" class="voice-option" type="button" hidden>Record voice</button>
+            <label class="upload" id="upload-control" hidden>Choose your audio file
+              <input type="file" id="voice-file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm,.mp4,.aac">
+              <span class="voice-option">Choose audio file</span>
+            </label>
+            <output id="timer" aria-label="Recording time"></output>
+            <audio id="playback" controls hidden></audio>
+            <button id="remove-voice" type="button" class="quiet" hidden>Remove recording</button>
+            <p id="voice-status" class="help" role="status"></p>
+          </div>
+        </section>
+        <section class="shirt-panel" aria-label="Custom shirt">
+          <div id="designer"></div>
+        </section>
+        <select hidden name="id" id="variant" aria-label="Plushie voice">
+          <option value="42535942094919" data-seconds="5" data-price="11500" data-video="https://cdn.shopify.com/videos/c/vp/1571218f2c4d4550993c6fed9694a8b0/1571218f2c4d4550993c6fed9694a8b0.HD-1080p-2.5Mbps-85631053.mp4">5 seconds</option>
+          <option selected value="42535929217095" data-seconds="10" data-price="12500" data-video="https://cdn.shopify.com/videos/c/vp/db6814a2ec244727911996cbef96140f/db6814a2ec244727911996cbef96140f.HD-1080p-2.5Mbps-85631054.mp4">10 seconds</option>
+          <option value="42535982628935" data-seconds="20" data-price="13500" data-video="https://cdn.shopify.com/videos/c/vp/5031d50f8f004806a134c81c48ef788b/5031d50f8f004806a134c81c48ef788b.HD-1080p-2.5Mbps-85631055.mp4">20 seconds</option>
+        </select>
+      </fieldset>
+      <div class="purchase">
+        <button id="customise-now" type="button" aria-haspopup="dialog" aria-controls="billy-vip">Customise now</button>
+      </div>
+      <p id="order-status" role="status" tabindex="-1"></p>
+    </form>
+    <section class="delivery" aria-label="Delivery estimate">
+      <ol>
+        <li><span class="delivery-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 3h3l3 12h11l3-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg></span><strong>Ordered</strong><time data-date-from="0"></time></li>
+        <li><span class="delivery-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16v9H4v-9ZM3 8h18v4H3V8Zm9 0v13m0-13H8.5A2.5 2.5 0 1 1 11 5.5L12 8Zm0 0h3.5A2.5 2.5 0 1 0 13 5.5L12 8Z"/></svg></span><strong>Processing</strong><time data-date-from="1" data-date-to="3"></time></li>
+        <li><span class="delivery-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M1 5h13v12H1V5Zm13 4h4l4 4v4h-8"/><circle cx="5.5" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><strong>Delivered</strong><time data-date-from="4" data-date-to="5"></time></li>
+      </ol>
+      <p>Orders from Sabah and Sarawak will take longer to deliver.</p>
+    </section>
+  </main>
+  <dialog id="billy-vip" class="billy-vip" aria-labelledby="billy-vip-title">
+    <header class="vip-header">
+      <h2 id="billy-vip-title">Customise your plushie</h2>
+      <button id="close-vip" class="quiet" type="button" aria-label="Close signup">×</button>
+    </header>
+    <div class="vip-body">
+      <section class="vip-example" aria-labelledby="vip-example-title">
+        <h3 id="vip-example-title">What we want to see</h3>
+        <p>Film yourself surprising your partner with Billy. Capture their reaction when they press Billy’s belly and hear your voice.</p>
+        <video id="vip-video" controls playsinline preload="none" width="720" height="404"
+          poster="https://meaningful-plushies-fulfilment.vercel.app/creator-vip/creator-video-poster.webp"
+          src="https://meaningful-plushies-fulfilment.vercel.app/creator-vip/creator-video-examples.mp4"
+          aria-label="Example creator video"></video>
+      </section>
+      <div>
+        <form id="vip-invite-form" class="vip-form" method="post">
+          <h3>Enter your VIP code</h3>
+          <label>VIP code<input name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required></label>
+          <p class="vip-error" role="alert" hidden></p>
+          <button class="vip-submit" type="submit">Continue</button>
+        </form>
+        <form id="vip-details-form" class="vip-form" method="post" hidden>
+          <h3>Your creator details</h3>
+          <label>Full name<input name="name" autocomplete="name" maxlength="100" required></label>
+          <label>Email address<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+          <label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="24" placeholder="+60 12 345 6789" required></label>
+          <label>Delivery address<textarea name="address" autocomplete="street-address" rows="3" minlength="8" maxlength="500" placeholder="Include postcode, city and state" required></textarea></label>
+          <aside class="vip-footage">
+            <p><strong>Raw footage is required.</strong> After filming, send us the original, unedited clips as well as your finished video.</p>
+            <label class="vip-consent">
+              <input name="consent" type="checkbox" required>
+              <span>I understand what I’m signing up for. I agree to send my finished video and raw footage, and give Meaningful Plushies permission to use, edit, publish and reuse them for marketing across all media, including social media, its website and paid ads.</span>
+            </label>
+          </aside>
+          <p id="vip-shirt-charge" hidden></p>
+          <p class="vip-error" role="alert" hidden></p>
+          <p id="vip-status" role="status"></p>
+          <button class="vip-submit" type="submit">Continue to checkout</button>
+          <button id="change-vip" class="quiet" type="button">Use a different VIP code</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="tutorial" aria-labelledby="tutorial-title">
+    <form method="dialog"><button class="quiet close-tutorial" aria-label="Close tutorial" type="submit">×</button></form>
+    <h2 id="tutorial-title">How to upload voice</h2>
+    <div class="tutorial-platforms" role="group" aria-label="Phone type">
+      <button type="button" class="voice-option" aria-pressed="true" data-tutorial-video="https://cdn.shopify.com/videos/c/vp/5b4f279e809e46c28c5cfa850cd65fed/5b4f279e809e46c28c5cfa850cd65fed.SD-480p-1.5Mbps-80210560.mp4">iPhone</button>
+      <button type="button" class="voice-option" aria-pressed="false" data-tutorial-video="https://cdn.shopify.com/videos/c/vp/5048f9a3debb4dbf812ed6227f6681b5/5048f9a3debb4dbf812ed6227f6681b5.SD-480p-1.5Mbps-80210562.mp4">Android</button>
+    </div>
+    <video id="tutorial-video" controls playsinline preload="none" aria-label="Voice upload tutorial"></video>
+  </dialog>
+  <noscript>Enable JavaScript to customise Billy.</noscript>
+</body>
+</html>

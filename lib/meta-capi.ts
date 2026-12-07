@@ -4,6 +4,7 @@ import { buildSalesReportRows, isCreatorFreeOrder } from "./sales";
 import { insertMetaCapiLog, upsertSharedOrders } from "./supabase";
 import type { MetaCapiLog, MetaCapiSettings, Order, PaymentProcessorSetting } from "./types";
 import { objectValue, textValue } from "./shopify-orders";
+import { isMetaPurchaseExpired } from "./meta-purchase-time";
 
 type SendMetaPurchaseOptions = {
   orders: Order[];
@@ -15,6 +16,7 @@ type SendMetaPurchaseOptions = {
   testEventCode?: string;
   source?: "shopify_webhook" | "shopify_refresh" | "manual_test";
   request?: Request;
+  db?: Parameters<typeof upsertSharedOrders>[2];
 };
 
 type MetaSendResult = {
@@ -209,6 +211,12 @@ async function wait(milliseconds: number) {
   await new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+class MetaApiError extends Error {
+  constructor(message: string, readonly retryable: boolean) {
+    super(message);
+  }
+}
+
 async function postToMeta(payload: Record<string, unknown>, settings: MetaCapiSettings) {
   const { pixelId, accessToken } = metaCredentials(settings);
   if (!pixelId || !accessToken) throw new Error("Meta Pixel ID or META_CAPI_ACCESS_TOKEN is not configured.");
@@ -218,7 +226,11 @@ async function postToMeta(payload: Record<string, unknown>, settings: MetaCapiSe
     body: JSON.stringify(payload),
   });
   const body = safeResponseBody(await response.json().catch(() => ({})));
-  if (!response.ok) throw new Error(JSON.stringify(body));
+  if (!response.ok) {
+    const retryable = response.status === 408 || response.status === 429 || response.status >= 500
+      || objectValue(body.error).is_transient === true;
+    throw new MetaApiError(JSON.stringify(body), retryable);
+  }
   return body;
 }
 
@@ -228,6 +240,7 @@ async function postWithRetry(payload: Record<string, unknown>, settings: MetaCap
     try {
       return await postToMeta(payload, settings);
     } catch (error) {
+      if (error instanceof MetaApiError && !error.retryable) throw error;
       lastError = error instanceof Error ? error.message : "Meta rejected the event.";
       if (attempt < 2) await wait(500 * 2 ** attempt);
     }
@@ -251,7 +264,7 @@ export async function sendMetaPurchaseEvents(options: SendMetaPurchaseOptions): 
   for (const group of groups.values()) {
     const primary = group.reduce((current, candidate) => candidate.totalAmount > current.totalAmount ? candidate : current);
     const { salePrice, isManualCorrection, paymentMethodSource, trueRevenueSource, creatorFreeSample } = selectedPurchaseValue(primary, group);
-    if (!options.force && primary.metaCapiSentAt) {
+    if (isMetaPurchaseExpired(primary) || (!options.force && primary.metaCapiSentAt)) {
       skipped += 1;
       continue;
     }
@@ -343,7 +356,7 @@ export async function sendMetaPurchaseEvents(options: SendMetaPurchaseOptions): 
     }
   }
 
-  if (updatedOrders.length) await upsertSharedOrders(updatedOrders, { syncSales: false });
+  if (updatedOrders.length) await upsertSharedOrders(updatedOrders, { syncSales: false }, options.db);
   return { orders: updatedOrders, sent, skipped, failed, needsReview, logs };
 }
 

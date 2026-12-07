@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-MY">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>Try the shirt customiser | Meaningful Plushies</title>
+  <link rel="stylesheet" href="upload.css">
+  <script src="assets/tee-customizer.js" defer></script>
+  <script src="customisation-cart.js" defer></script>
+  <script src="upload.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="assets/meaningful-plushies-logo.webp" width="180" alt="Meaningful Plushies">
+      <h1>Try the shirt customiser</h1>
+      <p>Choose a plushie, add your photo and customise the back. Submitting sends your test design to the Meaningful Plushies team.</p>
+    </header>
+    <label class="character">Plushie
+      <select id="character">
+        <option value="tootsie">Tootsie</option>
+        <option value="dinosaur">Billy</option>
+        <option value="hunnie">Hunnie</option>
+        <option value="dragon-warrior">Dragon Warrior</option>
+      </select>
+    </label>
+    <div id="designer"></div>
+    <button type="button" id="submit-design" disabled>Submit test design</button>
+    <p id="result" role="status"></p>
+  </main>
+</body>
+</html>

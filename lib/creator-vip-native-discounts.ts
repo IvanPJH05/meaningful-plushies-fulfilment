@@ -1,15 +1,6 @@
 import { shopDomain, shopifyGraphql } from "./shopify-orders";
-
-const productOptions = new Set([
-  "build-your-meaningful-plushie-wa-b-5s", "build-your-meaningful-plushie-wa-b-10s", "build-your-meaningful-plushie-wa-b-20s",
-  "build-your-meaningful-plushie-wa-h-5s", "build-your-meaningful-plushie-wa-h-10s", "hunnie-wa-order",
-  "build-your-meaningful-plushie-wa-t-5s", "build-your-meaningful-plushie-wa-t-10s", "tootsie-wa-order",
-  "build-your-meaningful-plushie-wa-d-5s", "build-your-meaningful-plushie-wa-d-10s", "dragon-warrior-wa-order",
-]);
-
-export function vipProductHandle(value: unknown) {
-  return typeof value === "string" && productOptions.has(value) ? value : "";
-}
+import { vipProductHandle, type VipProductCollection } from "./creator-vip-products";
+export { vipProductHandle } from "./creator-vip-products";
 
 export function vipShippingCode(inviteId: string) {
   return `VIP-SHIP-${inviteId.replaceAll("-", "").slice(0, 20).toUpperCase()}`;
@@ -23,7 +14,7 @@ const getDiscount = `query VipCreatorNativeDiscount($code: String!) {
     id
     codeDiscount {
       __typename
-      ... on DiscountCodeBasic { title status usageLimit }
+      ... on DiscountCodeBasic { title status usageLimit combinesWith { productDiscounts } }
       ... on DiscountCodeFreeShipping { title status usageLimit }
     }
   }
@@ -68,7 +59,9 @@ async function ensureDiscount<T extends { code: string; title: string }>(domain:
   throw new Error(reason);
 }
 
-export async function provisionVipNativeDiscounts(invite: { id: string; username: string; discount_code: string }, handle: string) {
+export async function provisionVipNativeDiscounts(invite: { id: string; username: string; discount_code: string; product_collection?: VipProductCollection }, handle: string) {
+  const collection = invite.product_collection ?? "classics";
+  if (!vipProductHandle(handle, collection)) throw new Error("This product is not included in the invitation.");
   const domain = shopDomain();
   if (!domain) throw new Error("Shopify shop domain is not configured.");
   const lookup = await shopifyGraphql<{
@@ -91,7 +84,7 @@ export async function provisionVipNativeDiscounts(invite: { id: string; username
   const productId = await ensureDiscount(domain, "product", {
     ...base,
     code: invite.discount_code,
-    title: `VIP Creator Plushie - ${suffix}`,
+    title: `VIP Creator ${collection === "plush_charms_v1" ? "Plush Charm" : "Plushie"} - ${suffix}`,
     combinesWith: { productDiscounts: false, orderDiscounts: false, shippingDiscounts: true },
     customerGets: {
       items: { products: { productVariantsToAdd: [variant.id] } },
@@ -106,4 +99,60 @@ export async function provisionVipNativeDiscounts(invite: { id: string; username
     destination: { all: true },
   });
   return { productId, shippingId };
+}
+
+const updateProduct = `mutation VipCreatorCombineProductDiscount($id: ID!, $input: DiscountCodeBasicInput!) {
+  discountCodeBasicUpdate(id: $id, basicCodeDiscount: $input) {
+    codeDiscountNode { id }
+    userErrors { message }
+  }
+}`;
+const getShirtVariant = `query VipCreatorShirt($id: ID!) { productVariant(id: $id) { id price } }`;
+const shirtVariantId = "gid://shopify/ProductVariant/50099395887175";
+const shirtCombinations = { productDiscounts: true, orderDiscounts: false, shippingDiscounts: true };
+const vipPlushieTitle = (invite: { id: string; username: string }) => `VIP Creator Plushie - @${invite.username} - ${invite.id}`;
+
+
+export async function provisionVipShirtDiscount(invite: { id: string; username: string; discount_code: string }) {
+  const domain = shopDomain();
+  if (!domain) throw new Error("Shopify shop domain is not configured.");
+  const [product, shirt] = await Promise.all([
+    shopifyGraphql<{ data?: { codeDiscountNodeByCode?: {
+      id: string; codeDiscount: { __typename: string; title: string; status: string; usageLimit: number; combinesWith?: { productDiscounts: boolean } };
+    } } }>(domain, getDiscount, { code: invite.discount_code }),
+    shopifyGraphql<{ data?: { productVariant?: { id: string; price: string } } }>(domain, getShirtVariant, { id: shirtVariantId }),
+  ]);
+  const discount = product?.data?.codeDiscountNodeByCode;
+  const existing = discount?.codeDiscount;
+  const variant = shirt?.data?.productVariant;
+  if (!discount || existing?.__typename !== "DiscountCodeBasic" || existing.title !== vipPlushieTitle(invite) ||
+      existing.status !== "ACTIVE" || existing.usageLimit !== 1) {
+    throw new Error("The Billy VIP discount could not be verified.");
+  }
+  if (variant?.id !== shirtVariantId || !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(variant.price) || Number(variant.price) <= 0) {
+    throw new Error("The VIP shirt variant or price could not be verified.");
+  }
+  if (!existing.combinesWith?.productDiscounts) {
+    const updated = await shopifyGraphql<{ data?: { discountCodeBasicUpdate?: MutationResult }; errors?: { message: string }[] }>(
+      domain, updateProduct, { id: discount.id, input: { combinesWith: shirtCombinations } },
+    );
+    if (updated?.data?.discountCodeBasicUpdate?.codeDiscountNode?.id !== discount.id) {
+      throw new Error(updated?.data?.discountCodeBasicUpdate?.userErrors?.[0]?.message ?? updated?.errors?.[0]?.message ?? "The Billy and shirt discounts could not be combined.");
+    }
+  }
+  const code = `VIP-SHIRT-${invite.id.replaceAll("-", "").toUpperCase()}`;
+  await ensureDiscount(domain, "product", {
+    code,
+    title: `VIP Creator Shirt - @${invite.username} - ${invite.id}`,
+    context: { all: "ALL" },
+    startsAt: new Date().toISOString(),
+    usageLimit: 1,
+    appliesOncePerCustomer: true,
+    combinesWith: shirtCombinations,
+    customerGets: {
+      items: { products: { productVariantsToAdd: [shirtVariantId] } },
+      value: { discountAmount: { amount: variant.price, appliesOnEachItem: false } },
+    },
+  });
+  return code;
 }

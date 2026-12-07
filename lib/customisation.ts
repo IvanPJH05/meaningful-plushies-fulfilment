@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 
 import { createClient } from "@supabase/supabase-js";
 
-import { certificateMediaForLineItem, certificateMetaobjectForOrder, createCertificateMetaobject, plushBackgroundForMeaningfulNote, setShopifyOrderMetafield, shopDomain, shopifyGraphql, updateCertificateMetaobject } from "./shopify-orders";
+import { certificateMediaForLineItem, certificateMetaobjectForOrder, createCertificateMetaobject, plushBackgroundForMeaningfulNote, setShopifyOrderMetafield, shopDomain, shopifyGraphql, shopifyOrderMetafieldSnapshot, updateCertificateMetaobject } from "./shopify-orders";
 import { isPlushCharmOrder } from "./plush-charm";
 import type { Order } from "./types";
 import { sessionIdForOrder } from "./customisation-links";
@@ -53,6 +53,8 @@ export const emptyCustomisationForm = (): CustomisationForm => ({
   meaningfulNote: "",
 });
 
+type BillyVipContact = { name: string; email: string; phone: string; address: string };
+
 type SessionRow = {
   id: string;
   token_hash: string;
@@ -68,7 +70,7 @@ type SessionRow = {
   contact_email: string | null;
   contact_phone: string | null;
   status: "draft" | "pending_payment" | "awaiting_customisation" | "submitted" | "expired" | "cancelled";
-  form_data: Partial<CustomisationForm> & { customisationPageUrl?: string; productType?: "plush_charm" | "snowy_charm" | string };
+  form_data: Partial<CustomisationForm> & { customisationPageUrl?: string; productType?: "plush_charm" | "snowy_charm" | string; billyVipContact?: string };
   voice_storage_path: string | null;
   google_drive_file_id?: string | null;
   google_drive_file_name?: string | null;
@@ -210,13 +212,14 @@ export async function createDeferredSession(input: {
 }
 
 /** Creates an already-completed customisation that will be attached when its cart item becomes an order. */
-export async function createCompleteNowSession() {
+export async function createCompleteNowSession(vipContact?: BillyVipContact) {
   const token = randomBytes(32).toString("base64url");
   const { data, error } = await serviceClient().from(SESSION_TABLE).insert({
     token_hash: hashToken(token),
     token_cipher: encryptToken(token),
     mode: "complete_now",
     status: "pending_payment",
+    ...(vipContact ? { form_data: { billyVipContact: encryptToken(JSON.stringify(vipContact)) } } : {}),
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   }).select("id").single();
   if (error) throw new Error(error.message);
@@ -256,10 +259,12 @@ export async function getPublicSession(token: string) {
     return null;
   }
   if (!session.link_opened_at) await serviceClient().from(SESSION_TABLE).update({ link_opened_at: new Date().toISOString() }).eq("id", session.id);
+  const publicForm = { ...session.form_data };
+  delete publicForm.billyVipContact;
   return {
     status: session.status,
     submitted: session.status === "submitted",
-    form: session.form_data || {},
+    form: publicForm,
     hasVoice: Boolean(session.voice_storage_path),
   };
 }
@@ -665,7 +670,14 @@ export async function eligibleWebhookCustomisationOrders(orderId: string, orders
   });
 }
 
-export async function bindSessionsToOrders(input: { orderId: string; orderNumber: string; sessionIds: string[]; orders: Order[]; certificates?: Array<CertificateReference | null> }) {
+export async function bindSessionsToOrders(input: {
+  orderId: string;
+  orderNumber: string;
+  sessionIds: string[];
+  orders: Order[];
+  certificates?: Array<CertificateReference | null>;
+  shopifyOrder?: Record<string, unknown>;
+}) {
   if (!input.sessionIds.length) return input.orders;
   const client = serviceClient();
   const { data, error } = await client.from(SESSION_TABLE).select("*").in("id", input.sessionIds);
@@ -706,8 +718,16 @@ export async function bindSessionsToOrders(input: { orderId: string; orderNumber
     const plushCharm = isPlushCharmOrder({ ...order, productType: form.productType === "snowy_charm" ? "plush_charm" : String(form.productType || order.productType || "") });
     const certificate = linkedCertificate(session, order.certificateCode, input.certificates?.[index] || fallbackCertificate);
     const certificateCode = certificate.code;
+    const vipDetails: BillyVipContact | undefined = form.billyVipContact
+      ? JSON.parse(decryptToken(form.billyVipContact) || "null") || undefined : undefined;
     return {
       ...order,
+      ...(vipDetails ? {
+        customerName: order.customerName || vipDetails.name,
+        phone: order.phone || vipDetails.phone,
+        email: order.email || vipDetails.email,
+        address: order.address || vipDetails.address,
+      } : {}),
       customisationSessionId: sessionId,
       // A linked customisation changes the order payload. Mark it as newly
       // updated so browser and mobile caches retrieve the restored details.
@@ -772,6 +792,10 @@ export async function bindSessionsToOrders(input: { orderId: string; orderNumber
     if (result.error) throw new Error(`Could not bind customisation session: ${result.error.message}`);
     if (result.data?.length !== 1) throw new Error("Customisation session binding changed concurrently; order linking will be retried.");
   }
+  const currentMetafield = input.shopifyOrder && shopifyOrderMetafieldSnapshot(input.shopifyOrder);
+  // An order has one legacy metafield. Multiple line-item sessions must not
+  // take turns overwriting it and triggering another orders/updated delivery.
+  const canWriteMetafield = !input.shopifyOrder || (assignedIds.size === 1 && currentMetafield !== undefined);
   await Promise.all(sessions.filter((session) => session.status === "submitted" && session.voice_storage_path).map(async (session) => {
     const form = normaliseCustomisationForm(session.form_data);
     if (!form || !session.voice_storage_path) return;
@@ -779,13 +803,13 @@ export async function bindSessionsToOrders(input: { orderId: string; orderNumber
     if (!order) return;
     const certificateCode = session.certificate_code || order?.certificateCode || "";
     await Promise.all([
-      setShopifyOrderMetafield(input.orderId, uploadLiftCompatibleText(form, session.voice_storage_path, {
+      canWriteMetafield && setShopifyOrderMetafield(input.orderId, uploadLiftCompatibleText(form, session.voice_storage_path, {
         orderNumber: input.orderNumber,
         product: order?.product || "Meaningful Plushie",
         character: order?.character || "",
         salesChannel: order?.salesChannel,
         certificateCode,
-      })).catch(() => false),
+      }), currentMetafield).catch(() => false),
       submittedCertificateUpdate(session, form, session.voice_storage_path, certificateCode, order).catch(() => false),
     ]);
   }));

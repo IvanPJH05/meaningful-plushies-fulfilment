@@ -1,0 +1,13 @@
+.shirt-workspace { display: grid; gap: 16px; }
+.shirt-workspace-panel { display: grid; gap: 14px; grid-template-columns: 1fr auto; align-items: center; background: #fff; border: 1px solid #d9e1e8; border-radius: 14px; padding: 18px; }
+.shirt-workspace h2, .shirt-workspace p { margin: 0; }
+.shirt-workspace h2 { font-size: 19px; }
+.shirt-workspace p { margin-top: 4px; }
+.shirt-workspace-actions, .shirt-workspace-link { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.shirt-workspace-link input { flex: 1 1 240px; min-width: 0; }
+.shirt-workspace input, .shirt-workspace select { font: inherit; }
+.shirt-workspace input:not([type=checkbox]), .shirt-workspace select { border: 1px solid #aebdcb; border-radius: 7px; padding: 7px 10px; background: white; color: #183d4e; }
+.shirt-workspace-table { grid-column: 1 / -1; width: 100%; border-collapse: collapse; }
+.shirt-workspace-table :is(th, td) { text-align: left; padding: 9px 6px; border-bottom: 1px solid #d9e1e8; }
+.shirt-workspace-pdf { grid-column: 1 / -1; width: 100%; min-height: 540px; border: 1px solid #d9e1e8; }
+@media (max-width: 600px) { .shirt-workspace-panel { grid-template-columns: 1fr; } }

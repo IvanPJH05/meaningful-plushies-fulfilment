@@ -9,7 +9,11 @@ export function renderCreatorVipPage(path: string, malay: boolean) {
   const content = malay ? creatorVipMalay : creatorVipEnglish;
   const dialogStart = content.indexOf('<dialog id="creator-application"');
   const tour = malay ? renderCreatorTourMalay(creatorTourMarkup) : creatorTourMarkup;
-  const page = tour.replace("__CREATOR_PROGRAM__", () => content.slice(0, dialogStart));
+  const shirtDemoPath = path.replace(/\/creators$/, "/shirt-test");
+  const billyCartPath = path.replace(/\/creators$/, "/customise-billy/cart.js");
+  const shirtEditor = tour.match(/<meaningful-tee-customizer\b[\s\S]*?<\/meaningful-tee-customizer>/)?.[0] ?? "";
+  const page = tour.replaceAll("__CREATOR_SHIRT_DEMO__", shirtDemoPath)
+    .replace("__CREATOR_PROGRAM__", () => content.slice(0, dialogStart));
   const storefront = malay ? "/ms" : "";
   return `<!doctype html>
 <html lang="${malay ? "ms" : "en"}">
@@ -19,6 +23,8 @@ export function renderCreatorVipPage(path: string, malay: boolean) {
   <title>${name} | Meaningful Plushies</title>
   <link rel="stylesheet" href="${assets}/program.css">
   <script src="${assets}/program.js" defer></script>
+  <script src="${billyCartPath}" defer></script>
+  <script src="${shirtDemoPath}/assets/tee-customizer.js" defer></script>
 </head>
 <body>
   <header class="creator-vip-header">
@@ -39,7 +45,8 @@ export function renderCreatorVipPage(path: string, malay: boolean) {
     </nav>
   </header>
   <main><div class="shopify-section">${page.replaceAll("__CREATOR_VIP_ASSETS__", assets)}</div></main>
-  ${content.slice(dialogStart).replaceAll("__CREATOR_VIP_ASSETS__", assets)}
+  ${content.slice(dialogStart).replaceAll("__CREATOR_VIP_ASSETS__", assets)
+    .replace("__CREATOR_SHIRT_EDITOR__", shirtEditor.replaceAll("__CREATOR_SHIRT_DEMO__", shirtDemoPath))}
 </body>
 </html>`;
 }

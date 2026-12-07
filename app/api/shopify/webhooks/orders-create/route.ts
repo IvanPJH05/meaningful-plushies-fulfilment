@@ -8,6 +8,7 @@ import { isPlushCharmOrder } from "../../../../../lib/plush-charm";
 import { addMissingOurLinks } from "../../../../../lib/our-link";
 import { bindSessionsToOrders, customisationSessionIds, eligibleWebhookCustomisationOrders, recoverMissingSessionIdForOrder, submittedCustomisationsForSessionIds } from "../../../../../lib/customisation";
 import { sendMetaPurchaseEvents } from "../../../../../lib/meta-capi";
+import { isMetaPurchaseExpired } from "../../../../../lib/meta-purchase-time";
 import { certificateMediaForLineItem, certificateMetaobjectForOrder, cleanShopifyOrderNumber, createCertificateMetaobject, fetchShopifyOrder, flowCertificateCode, objectValue, plushBackgroundForMeaningfulNote, shopifyMetafieldValue, textValue, uploadLiftCertificateFields } from "../../../../../lib/shopify-orders";
 import { fetchMetaCapiSettings, fetchSharedOrders, fetchSharedOrdersByOrderNumber, insertSharedActivity, markManualOrderUsedByDiscountCode, upsertSharedOrders } from "../../../../../lib/supabase";
 import type { Order } from "../../../../../lib/types";
@@ -107,7 +108,9 @@ export async function POST(request: Request) {
     ordersToSave = await eligibleWebhookCustomisationOrders(orderId, ordersToSave, sessionIds);
     sessionIds = [...new Set(ordersToSave.flatMap(order => order.customisationSessionId ? [order.customisationSessionId] : []))];
     const submittedCustomisations = await submittedCustomisationsForSessionIds(sessionIds);
-    const orderLineItems = Array.isArray(fullOrder.lineItems) ? fullOrder.lineItems : [];
+    const shopifyLines = Array.isArray(fullOrder.lineItems) ? fullOrder.lineItems : [];
+    const shopifyLinesById = new Map(shopifyLines.map(line => [textValue(objectValue(line).id), line]));
+    const orderLineItems = ordersToSave.map((order, index) => shopifyLinesById.get(order.shopifyLineItemId || "") ?? shopifyLines[index]);
     // The storefront saves this same form data as Shopify line-item properties.
     // Read those first: they arrive with the webhook and do not depend on a
     // separate session lookup or delayed order metafield.
@@ -138,10 +141,16 @@ export async function POST(request: Request) {
     // classic plushie. Restrict that expensive read to the small subset of
     // new Plush Charm orders that genuinely need a Charm sales sequence.
     ordersToSave = await addMissingOurLinks(ordersToSave, "Shopify webhook");
-    const existingCertificate = looksLikePersonalizedPlushie(fullOrder)
-      ? await certificateMetaobjectForOrder(syncedNumber).catch(() => null)
+    const saveOrdersBeforeRetryingCertificates = async (error: unknown): Promise<never> => {
+      // Shopify will retry certificate work. Keep the sale available to fulfilment meanwhile.
+      await upsertSharedOrders(ordersToSave, { syncSales: false }, db);
+      throw error;
+    };
+    const hasCertificateLines = looksLikePersonalizedPlushie(fullOrder) && ordersToSave.some(order => !isPlushCharmOrder(order));
+    const existingCertificate = hasCertificateLines && ordersToSave.some(order => !isPlushCharmOrder(order) && !order.certificateCode)
+      ? await certificateMetaobjectForOrder(syncedNumber).catch(saveOrdersBeforeRetryingCertificates)
       : null;
-    const certificates = looksLikePersonalizedPlushie(fullOrder) && ordersToSave.length
+    const certificates = hasCertificateLines
       ? await Promise.all(ordersToSave.map((order, index) => {
         if (isPlushCharmOrder(order)) return null;
         const lineItem = objectValue(orderLineItems[index]);
@@ -181,7 +190,7 @@ export async function POST(request: Request) {
           meaningfulNote: submitted?.form.meaningfulNote || certificateFields.meaningfulNote || order.meaningfulNote,
           meaningfulMessage: submitted?.voiceStoragePath ? `supabase-storage:${submitted.voiceStoragePath}` : preferVoiceRecording(certificateFields.meaningfulMessage, order.meaningfulMessage),
         });
-      }))
+      })).catch(saveOrdersBeforeRetryingCertificates)
       : [];
     if (certificates.some(Boolean)) {
       ordersToSave = ordersToSave.map((order, index) => {
@@ -200,6 +209,7 @@ export async function POST(request: Request) {
         sessionIds,
         orders: ordersToSave,
         certificates,
+        shopifyOrder: fullOrder,
       });
     }
 
@@ -224,19 +234,20 @@ export async function POST(request: Request) {
         textValue(fullOrder.name) || textValue(payload.name),
       );
     }
-    try {
-      const metaSettings = await fetchMetaCapiSettings();
-      if (ordersToSave.length) {
+    if (ordersToSave.some(order => !isMetaPurchaseExpired(order)) && !ordersToSave.some(order => order.metaCapiSentAt)) {
+      try {
+        const metaSettings = await fetchMetaCapiSettings();
         await sendMetaPurchaseEvents({
           orders: ordersToSave,
           shopifyOrder: fullOrder,
           settings: metaSettings,
           source: "shopify_webhook",
           request,
+          db,
         });
+      } catch (error) {
+        console.error("Meta CAPI purchase event failed after Shopify webhook import", error);
       }
-    } catch (error) {
-      console.error("Meta CAPI purchase event failed after Shopify webhook import", error);
     }
     await insertSharedActivity({
       id: `shopify-order-${Date.now()}`,

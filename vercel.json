@@ -6,6 +6,16 @@
     }
   ],
   "functions": {
+    "app/api/shopify/webhooks/orders-create/route.ts": {
+      "regions": [
+        "icn1"
+      ]
+    },
+    "app/api/shopify/webhooks/orders-updated/route.ts": {
+      "regions": [
+        "icn1"
+      ]
+    },
     "app/api/production-tracking/proofs/route.ts": {
       "regions": [
         "icn1"

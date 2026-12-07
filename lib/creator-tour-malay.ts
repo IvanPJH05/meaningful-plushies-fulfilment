@@ -148,6 +148,18 @@ const copy = new Map<string, string>([
     "Kata pelanggan kami"
   ],
   [
+    "New In",
+    "Baru Tiba"
+  ],
+  [
+    "Design Billy’s Shirt",
+    "Reka Baju Billy"
+  ],
+  [
+    "Try adding a photo to the front and a name or message to the back.",
+    "Cuba tambah foto di bahagian depan dan nama atau mesej di bahagian belakang."
+  ],
+  [
     "Real Meaningful Moments",
     "Detik bermakna sebenar"
   ],

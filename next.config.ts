@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(__dirname),
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
+    "/closer-proxy/customise-billy{,/**}": ["./public/billy-customise/**/*"],
+    "/closer-proxy/shirt-test{,/**}": ["./public/shirt-test/**/*"],
     "/api/production-tracking/proofs": ["./node_modules/ffmpeg-static/ffmpeg*"],
     "/api/production-tracking/audio": ["./node_modules/ffmpeg-static/ffmpeg*"],
     "/api/fulfilment/batches/audio": ["./node_modules/ffmpeg-static/ffmpeg*"],
@@ -17,7 +19,9 @@ const nextConfig: NextConfig = {
   skipTrailingSlashRedirect: true,
   // App proxy HTML is served from Shopify's domain. Load its Next assets from
   // the app host while keeping the customer-facing URL on the Shopify domain.
-  assetPrefix: process.env.NEXT_PUBLIC_APP_URL || "https://meaningful-plushies-fulfilment.vercel.app",
+  assetPrefix: process.env.VERCEL_ENV === "preview"
+    ? undefined
+    : process.env.NEXT_PUBLIC_APP_URL || "https://meaningful-plushies-fulfilment.vercel.app",
   // The storefront proxy occasionally returns an HTML gateway response instead
   // of the Closer API response. Permit the customer page to fall back to the
   // app host for a read-only state check when that happens.

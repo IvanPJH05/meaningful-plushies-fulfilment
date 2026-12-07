@@ -138,34 +138,26 @@ export const creatorVipEnglish = `
         </label>
       </aside>
       <p class="creator-application__error" role="alert" hidden></p>
-      <button type="submit" class="creator-application__submit">Submit details</button>
+      <button type="submit" class="creator-application__submit">Save details</button>
     </form>
     <section class="creator-application__confirmation" aria-labelledby="creator-discount-heading" hidden>
-      <div class="creator-claim">
-        <h3 id="creator-discount-heading" tabindex="-1">Your 100% off code is ready</h3>
-        <p>Get one plushie and free shipping with this single-use code.</p>
-        <code id="creator-discount-code"></code>
+      <div id="creator-shirt-step">
+        <h3 id="creator-discount-heading" tabindex="-1">Design Billy’s shirt</h3>
+        __CREATOR_SHIRT_EDITOR__
+        <button id="creator-save-shirt" class="creator-application__submit" type="button">Save shirt design</button>
       </div>
-      <div class="creator-picker">
-        <fieldset>
-          <legend>Choose your plushie</legend>
-          <div class="creator-picker__characters">
-            <label><input name="claim-character" type="radio" value="billy"><span><img src="__CREATOR_VIP_ASSETS__/4_605001ff-77b7-4d73-a8b9-e75165b6bdd1-4867a3bdb.png" alt="" width="320" height="320" loading="lazy">Billy</span></label>
-            <label><input name="claim-character" type="radio" value="hunnie"><span><img src="__CREATOR_VIP_ASSETS__/7_d4f36ac7-886c-41e4-a47f-2271d1dc73e4-b4c6626b3.png" alt="" width="320" height="320" loading="lazy">Hunnie</span></label>
-            <label><input name="claim-character" type="radio" value="tootsie"><span><img src="__CREATOR_VIP_ASSETS__/5_465e9189-ada3-45e5-ac57-538b359b286e-1d1ca3218.png" alt="" width="320" height="320" loading="lazy">Tootsie</span></label>
-            <label><input name="claim-character" type="radio" value="dragon"><span><img src="__CREATOR_VIP_ASSETS__/6_1f2a6ec2-9ed5-40ce-9704-2239c88fa523-8d0f50b42.png" alt="" width="320" height="320" loading="lazy">Dragon Warrior</span></label>
-          </div>
+      <form id="creator-speaker-step" hidden>
+        <h3 id="creator-speaker-heading" tabindex="-1">Choose Billy’s speaker</h3>
+        <p>Your shirt is saved. Choose a speaker to continue to Shopify.</p>
+        <fieldset class="creator-speaker-pills" aria-labelledby="creator-speaker-heading">
+          <label><input name="duration" type="radio" value="5" required><span>5 seconds</span></label>
+          <label><input name="duration" type="radio" value="10" required><span>10 seconds</span></label>
+          <label><input name="duration" type="radio" value="20" required><span>20 seconds</span></label>
         </fieldset>
-        <fieldset>
-          <legend>Choose your voice length</legend>
-          <div class="creator-picker__lengths">
-            <label><input name="claim-length" type="radio" value="5"><span>5 seconds</span></label>
-            <label><input name="claim-length" type="radio" value="10"><span>10 seconds</span></label>
-            <label><input name="claim-length" type="radio" value="20"><span>20 seconds</span></label>
-          </div>
-        </fieldset>
-        <a id="creator-claim-customise" class="creator-application__submit" data-demo-external aria-disabled="true">Customise your plushie <span aria-hidden="true">›</span></a>
-      </div>
+        <button id="creator-edit-shirt" class="creator-application__submit" type="button">Edit shirt</button>
+        <button class="creator-application__submit" type="submit">Choose</button>
+      </form>
+      <p id="creator-claim-status" role="alert" hidden></p>
     </section>
   </div>
 </dialog>
@@ -309,34 +301,26 @@ export const creatorVipMalay = `
         </label>
       </aside>
       <p class="creator-application__error" role="alert" hidden></p>
-      <button type="submit" class="creator-application__submit">Hantar maklumat</button>
+      <button type="submit" class="creator-application__submit">Simpan maklumat</button>
     </form>
     <section class="creator-application__confirmation" aria-labelledby="creator-discount-heading" hidden>
-      <div class="creator-claim">
-        <h3 id="creator-discount-heading" tabindex="-1">Kod diskaun 100% anda sudah tersedia</h3>
-        <p>Dapatkan satu plushie dan penghantaran percuma dengan kod sekali guna ini.</p>
-        <code id="creator-discount-code"></code>
+      <div id="creator-shirt-step">
+        <h3 id="creator-discount-heading" tabindex="-1">Reka baju Billy</h3>
+        __CREATOR_SHIRT_EDITOR__
+        <button id="creator-save-shirt" class="creator-application__submit" type="button">Simpan rekaan baju</button>
       </div>
-      <div class="creator-picker">
-        <fieldset>
-          <legend>Pilih plushie anda</legend>
-          <div class="creator-picker__characters">
-            <label><input name="claim-character" type="radio" value="billy"><span><img src="__CREATOR_VIP_ASSETS__/4_605001ff-77b7-4d73-a8b9-e75165b6bdd1-4867a3bdb.png" alt="" width="320" height="320" loading="lazy">Billy</span></label>
-            <label><input name="claim-character" type="radio" value="hunnie"><span><img src="__CREATOR_VIP_ASSETS__/7_d4f36ac7-886c-41e4-a47f-2271d1dc73e4-b4c6626b3.png" alt="" width="320" height="320" loading="lazy">Hunnie</span></label>
-            <label><input name="claim-character" type="radio" value="tootsie"><span><img src="__CREATOR_VIP_ASSETS__/5_465e9189-ada3-45e5-ac57-538b359b286e-1d1ca3218.png" alt="" width="320" height="320" loading="lazy">Tootsie</span></label>
-            <label><input name="claim-character" type="radio" value="dragon"><span><img src="__CREATOR_VIP_ASSETS__/6_1f2a6ec2-9ed5-40ce-9704-2239c88fa523-8d0f50b42.png" alt="" width="320" height="320" loading="lazy">Dragon Warrior</span></label>
-          </div>
+      <form id="creator-speaker-step" hidden>
+        <h3 id="creator-speaker-heading" tabindex="-1">Pilih pembesar suara Billy</h3>
+        <p>Baju anda telah disimpan. Pilih pembesar suara untuk terus ke Shopify.</p>
+        <fieldset class="creator-speaker-pills" aria-labelledby="creator-speaker-heading">
+          <label><input name="duration" type="radio" value="5" required><span>5 saat</span></label>
+          <label><input name="duration" type="radio" value="10" required><span>10 saat</span></label>
+          <label><input name="duration" type="radio" value="20" required><span>20 saat</span></label>
         </fieldset>
-        <fieldset>
-          <legend>Pilih tempoh rakaman suara</legend>
-          <div class="creator-picker__lengths">
-            <label><input name="claim-length" type="radio" value="5"><span>5 saat</span></label>
-            <label><input name="claim-length" type="radio" value="10"><span>10 saat</span></label>
-            <label><input name="claim-length" type="radio" value="20"><span>20 saat</span></label>
-          </div>
-        </fieldset>
-        <a id="creator-claim-customise" class="creator-application__submit" data-demo-external aria-disabled="true">Suaikan plushie anda <span aria-hidden="true">›</span></a>
-      </div>
+        <button id="creator-edit-shirt" class="creator-application__submit" type="button">Sunting baju</button>
+        <button class="creator-application__submit" type="submit">Pilih</button>
+      </form>
+      <p id="creator-claim-status" role="alert" hidden></p>
     </section>
   </div>
 </dialog>

@@ -1,0 +1,670 @@
+diff --git a/app/api/creator-vip/route.ts b/app/api/creator-vip/route.ts
+index 9c0c203..d1b7953 100644
+--- a/app/api/creator-vip/route.ts
++++ b/app/api/creator-vip/route.ts
+@@ -1,5 +1,6 @@
+ import { creatorUsername, isVipInviteReady, issueVipInvite, listVipInvites } from "@/lib/creator-vip";
+ import { requireMobileSession } from "@/lib/mobile-api";
++import { vipProductCollection } from "@/lib/creator-vip-products";
+ 
+ export const runtime = "nodejs";
+ export const maxDuration = 60;
+@@ -28,8 +29,10 @@ export async function POST(request: Request) {
+   const input = await request.json().catch(() => null);
+   const username = creatorUsername(input?.username);
+   if (!username) return json({ error: "Enter a valid TikTok username." }, 422);
++  const collection = vipProductCollection(input?.productCollection);
++  if (!collection) return json({ error: "Choose Meaningful Plushie or Meaningful Plush Charm." }, 422);
+   try {
+-    const invitation = await issueVipInvite(username);
++    const invitation = await issueVipInvite(username, collection);
+     if (!invitation.redeemed_at && !isVipInviteReady(invitation)) return json({ error: "This invitation’s sample code was removed from the ledger." }, 409);
+     return json({ invitation: { ...invitation, ready: isVipInviteReady(invitation) } });
+   } catch (error) {
+diff --git a/app/closer-proxy/charm-creators/route.ts b/app/closer-proxy/charm-creators/route.ts
+new file mode 100644
+index 0000000..41e31b8
+--- /dev/null
++++ b/app/closer-proxy/charm-creators/route.ts
+@@ -0,0 +1,80 @@
++import { checkVipInvite, claimVipProduct, registerVipCreator } from "@/lib/creator-vip";
++import { renderCharmCreatorPage } from "@/lib/creator-charm-page";
++import { verifyUgcProxy } from "@/lib/shopify-proxy-auth";
++
++export const runtime = "nodejs";
++export const dynamic = "force-dynamic";
++export const maxDuration = 60;
++
++const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
++
++function proxyPath(url: URL) {
++  verifyUgcProxy(url);
++  const prefix = url.searchParams.get("path_prefix");
++  if (!prefix || !/^\/(a|apps|community|tools)\/[a-z0-9_-]{1,30}$/i.test(prefix)) throw new Error("Invalid proxy path.");
++  return `${prefix}/charm-creators`;
++}
++
++export function GET(request: Request) {
++  const url = new URL(request.url);
++  try {
++    const path = proxyPath(url);
++    const malay = url.searchParams.get("lang") === "ms";
++    return new Response(renderCharmCreatorPage(path, malay), {
++      headers: { ...headers, "Content-Type": "text/html; charset=utf-8", "Content-Language": malay ? "ms" : "en" },
++    });
++  } catch {
++    return new Response("Open the creator program from the Meaningful Plushies storefront.", { status: 403, headers });
++  }
++}
++
++async function readSignup(request: Request) {
++  if (!request.body || !/^application\/json(?:;|$)/i.test(request.headers.get("content-type") ?? "")) throw new Error("JSON is required.");
++  const reader = request.body.getReader();
++  const decoder = new TextDecoder();
++  let size = 0;
++  let body = "";
++  try {
++    for (;;) {
++      const { done, value } = await reader.read();
++      if (done) break;
++      size += value.length;
++      if (size > 4096) {
++        await reader.cancel();
++        throw new Error("The request is too large.");
++      }
++      body += decoder.decode(value, { stream: true });
++    }
++  } finally {
++    reader.releaseLock();
++  }
++  const input = JSON.parse(body + decoder.decode());
++  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid signup details.");
++  return input;
++}
++
++export async function POST(request: Request) {
++  const url = new URL(request.url);
++  try {
++    proxyPath(url);
++  } catch {
++    return Response.json({ error: "unavailable" }, { status: 403, headers });
++  }
++  const action = url.searchParams.get("action");
++  if (action !== "check" && action !== "register" && action !== "claim") {
++    return Response.json({ error: "invalid_details" }, { status: 400, headers });
++  }
++  const input = await readSignup(request).catch(() => null);
++  if (!input) return Response.json({ error: "invalid_details" }, { status: 400, headers });
++  try {
++    const result = action === "check" ? await checkVipInvite(input.invite, "plush_charms_v1")
++      : action === "register" ? await registerVipCreator({ ...input, productCollection: "plush_charms_v1" })
++        : await claimVipProduct({ ...input, productCollection: "plush_charms_v1" });
++    const error = "error" in result ? result.error : undefined;
++    const status = error === "invalid_invite" ? 404 : error === "invalid_details" ? 422 : error ? 409 : 200;
++    return Response.json(result, { status, headers });
++  } catch (error) {
++    console.error("VIP creator signup failed", error);
++    return Response.json({ error: "unavailable" }, { status: 503, headers });
++  }
++}
+diff --git a/app/closer-proxy/creators/route.ts b/app/closer-proxy/creators/route.ts
+index 1768220..3e65c07 100644
+--- a/app/closer-proxy/creators/route.ts
++++ b/app/closer-proxy/creators/route.ts
+@@ -68,8 +68,8 @@ export async function POST(request: Request) {
+   if (!input) return Response.json({ error: "invalid_details" }, { status: 400, headers });
+   try {
+     const result = action === "check" ? await checkVipInvite(input.invite)
+-      : action === "register" ? await registerVipCreator(input)
+-        : await claimVipProduct(input);
++      : action === "register" ? await registerVipCreator({ ...input, productCollection: "classics" })
++        : await claimVipProduct({ ...input, productCollection: "classics" });
+     const error = "error" in result ? result.error : undefined;
+     const status = error === "invalid_invite" ? 404 : error === "invalid_details" ? 422 : error ? 409 : 200;
+     return Response.json(result, { status, headers });
+diff --git a/app/page.tsx b/app/page.tsx
+index 77ad360..c106a3a 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -9512,7 +9512,7 @@ function CreatorProgramWorkspacePage({
+     if (!creatorName || !sampleCode) {
+       return setMessage("Add the creator name and the code you gave them.");
+     }
+-    const sampleCodes = freeCreatorSampleForm.productCollection === "plush_charms_v1" ? [`${sampleCode}-1`, `${sampleCode}-2`] : [sampleCode];
++    const sampleCodes = [sampleCode];
+     if (freeCreatorSamples.some((sample) => sampleCodes.includes(sample.sampleCode.trim().toUpperCase()))) {
+       return setMessage("This creator sample discount code is already logged.");
+     }
+@@ -9686,6 +9686,7 @@ function CreatorProgramWorkspacePage({
+   function freeCreatorSampleMessage(bundle: FreeCreatorSampleBundle) {
+     const codes = bundle.samples.map((sample) => sample.sampleCode.trim().toUpperCase());
+     if (bundle.productCollection === "plush_charms_v1") {
++      if (codes.length === 1) return `${freeCreatorSampleProductLinks.plush_charms_v1}\n\nHere is your code:\n${codes[0]}\n\nCustomise your Meaningful Plush Charm and use this code at checkout for 100% off one charm, including free shipping.`;
+       return `${freeCreatorSampleProductLinks.plush_charms_v1}\n\nhere is your code:\n${codes[0] ?? ""}\nHere is your partner's code:\n${codes[1] ?? ""}\n\nYou can customise your meaningful plush charm here. Send the link and 2nd code to your partner, so that both of you can surprise each other🤭. Checkout like usual and use the code at checkout to get the plush charm for 100% off, including free shipping.`;
+     }
+     return `${freeCreatorSampleProductLinks.classics}\n\nhere is your code:\n${codes[0] ?? ""}\n\nyou can checkout like usual, and use the code at checkout to get 100% off your meaningful plushie, including free shipping.`;
+@@ -9720,7 +9721,7 @@ function CreatorProgramWorkspacePage({
+   const freeCreatorSampleCodeRows = useMemo(() => freeCreatorSampleBundles.map((bundle) => {
+     const ordersUsingCode = bundle.samples.reduce((count, sample) => count + freeCreatorSampleClaims(sample.sampleCode).length, 0);
+     const pairedCreators = bundle.samples.filter((sample) => freeCreatorSampleOrder(sample)).length;
+-    return { code: bundle.productCollection === "plush_charms_v1" ? `${bundle.baseCode} · 2 codes` : bundle.baseCode, creatorsGiven: 1, pairedCreators, ordersUsingCode };
++    return { code: bundle.samples.length > 1 ? `${bundle.baseCode} · ${bundle.samples.length} codes` : bundle.baseCode, creatorsGiven: 1, pairedCreators, ordersUsingCode };
+   }).sort((left, right) => right.ordersUsingCode - left.ordersUsingCode || left.code.localeCompare(right.code)), [freeCreatorSampleBundles, orders]);
+ 
+   async function saveOwnPayoutInfo(event: FormEvent) {
+@@ -9802,7 +9803,7 @@ function CreatorProgramWorkspacePage({
+       <CreatorVipInvitations token={session.token} />
+       <section className="creator-sample-ledger-layout">
+         <form className="creator-form card creator-sample-entry-form" onSubmit={saveFreeCreatorSample}>
+-          <div className="accounting-form-heading"><div><h3>{t("New sample record")}</h3><p>{t("Choose the collection. Classics creates one code; Plush Charms creates two one-use codes. Each code makes only one item from that collection free, with free shipping.")}</p></div></div>
++          <div className="accounting-form-heading"><div><h3>{t("New sample record")}</h3><p>{t("Choose the collection. Create one one-use code for one plushie or one Plush Charm, including free shipping.")}</p></div></div>
+           <div className="creator-sample-form-fields">
+             <label>{t("Creator")}<input value={freeCreatorSampleForm.creatorName} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, creatorName: event.target.value }))} placeholder={t("Creator name or handle")} /></label>
+             <fieldset className="creator-sample-collection-picker">
+@@ -9812,15 +9813,15 @@ function CreatorProgramWorkspacePage({
+                   <span className="creator-sample-collection-count">1</span><span><strong>{t("Meaningful Plushies")}</strong><small>{t("Classics · one code")}</small></span>
+                 </button>
+                 <button type="button" className={freeCreatorSampleForm.productCollection === "plush_charms_v1" ? "selected" : ""} aria-pressed={freeCreatorSampleForm.productCollection === "plush_charms_v1"} onClick={() => setFreeCreatorSampleForm((current) => ({ ...current, productCollection: "plush_charms_v1" }))}>
+-                  <span className="creator-sample-collection-count">2</span><span><strong>{t("Plush Charms V1")}</strong><small>{t("Two codes · one charm each")}</small></span>
++                  <span className="creator-sample-collection-count">1</span><span><strong>{t("Plush Charms V1")}</strong><small>{t("One code · one charm")}</small></span>
+                 </button>
+               </div>
+-              <p>{freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("Your base code will create two one-use codes, ending in -1 and -2.") : t("One one-use code for a Classic plushie, including free shipping.")}</p>
++              <p>{freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("One one-use code for one Plush Charm, including free shipping.") : t("One one-use code for a Classic plushie, including free shipping.")}</p>
+             </fieldset>
+             <label>{t("Discount code")}{freeCreatorSampleForm.productCollection === "plush_charms_v1" && <small>{t("We will create -1 and -2 automatically.")}</small>}<input value={freeCreatorSampleForm.sampleCode} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, sampleCode: event.target.value.toUpperCase() }))} placeholder={t("FREE-IVAN10")} /></label>
+             <label>{t("Creator link")}<input value={freeCreatorSampleForm.creatorUrl} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, creatorUrl: event.target.value }))} placeholder="https://www.tiktok.com/@creator" /></label>
+             <label>{t("Notes")}<textarea value={freeCreatorSampleForm.notes} onChange={(event) => setFreeCreatorSampleForm((current) => ({ ...current, notes: event.target.value }))} placeholder={t("Sent link, waiting for order, etc.")} /></label>
+-            <button className="button primary" type="submit" disabled={creatingFreeCreatorSample}>{creatingFreeCreatorSample ? <LoadingIndicator>{t("Creating Shopify code...")}</LoadingIndicator> : freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("Create 2 Plush Charm codes") : t("Create Classic Plushie code")}</button>
++            <button className="button primary" type="submit" disabled={creatingFreeCreatorSample}>{creatingFreeCreatorSample ? <LoadingIndicator>{t("Creating Shopify code...")}</LoadingIndicator> : freeCreatorSampleForm.productCollection === "plush_charms_v1" ? t("Create Plush Charm code") : t("Create Classic Plushie code")}</button>
+           </div>
+         </form>
+         <section className="card accounting-table-card creator-sample-ledger-card">
+diff --git a/app/settings.css b/app/settings.css
+index 1143455..f3f11d6 100644
+--- a/app/settings.css
++++ b/app/settings.css
+@@ -516,6 +516,7 @@
+ .creator-vip-admin h3, .creator-vip-admin p { margin: 0; }
+ .creator-vip-admin form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+ .creator-vip-admin form input { flex: 0 1 240px; min-width: 0; }
++.creator-vip-admin form select { max-width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; color: inherit; }
+ .creator-vip-admin__list { overflow-x: auto; }
+ .creator-vip-admin__list table { width: 100%; border-collapse: collapse; text-align: left; }
+ .creator-vip-admin__list :is(th, td) { padding: 8px; border-bottom: 1px solid #e1e8ec; }
+diff --git a/components/creator-vip-invitations.tsx b/components/creator-vip-invitations.tsx
+index afeb88c..ae1f9c6 100644
+--- a/components/creator-vip-invitations.tsx
++++ b/components/creator-vip-invitations.tsx
+@@ -1,11 +1,13 @@
+ "use client";
+ 
+ import { useCallback, useEffect, useState, type FormEvent } from "react";
++import { vipProgramUrl, type VipProductCollection } from "@/lib/creator-vip-products";
+ 
+ type VipInvitation = {
+   id: string;
+   code: string;
+   username: string;
++  product_collection: VipProductCollection;
+   discount_code: string;
+   sample_id: string | null;
+   activated_at: string | null;
+@@ -16,8 +18,6 @@ type VipInvitation = {
+   redeemed_at: string | null;
+ };
+ 
+-const programUrl = "https://meaningfulplushies.com/apps/closer/creators";
+-
+ async function readInvitationResponse<T>(response: Response, fallback: string): Promise<T> {
+   if (response.status === 404) {
+     throw new Error("VIP invitations are unavailable on this version of Fulfilment. Refresh the page and try again.");
+@@ -36,6 +36,8 @@ async function readInvitationResponse<T>(response: Response, fallback: string):
+ 
+ export function CreatorVipInvitations({ token }: { token: string }) {
+   const [username, setUsername] = useState("");
++  const [productCollection, setProductCollection] = useState<VipProductCollection>("classics");
++  const programUrl = vipProgramUrl(productCollection);
+   const [invites, setInvites] = useState<VipInvitation[]>([]);
+   const [message, setMessage] = useState("");
+   const [working, setWorking] = useState(false);
+@@ -58,7 +60,7 @@ export function CreatorVipInvitations({ token }: { token: string }) {
+       const response = await fetch("/api/creator-vip", {
+         method: "POST",
+         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+-        body: JSON.stringify({ username }),
++        body: JSON.stringify({ username, productCollection }),
+       });
+       const { invitation: invite } = await readInvitationResponse<{ invitation: VipInvitation }>(
+         response, "Could not create the invitation. Submit the same TikTok username to retry.",
+@@ -74,10 +76,11 @@ export function CreatorVipInvitations({ token }: { token: string }) {
+   }
+ 
+   async function copyInvite(invite: VipInvitation, malay: boolean) {
+-    const link = `${programUrl}${malay ? "?lang=ms" : ""}`;
++    const link = `${vipProgramUrl(invite.product_collection)}${malay ? "?lang=ms" : ""}`;
++    const product = invite.product_collection === "plush_charms_v1" ? "Meaningful Plush Charm" : "Meaningful Plushies";
+     const text = malay
+-      ? `Jemputan Program Pencipta VIP Meaningful Plushies\n${link}\nKod jemputan: ${invite.code}`
+-      : `Meaningful Plushies VIP Creator Program invitation\n${link}\nInvitation code: ${invite.code}`;
++      ? `Jemputan Program Pencipta VIP ${product}\n${link}\nKod jemputan: ${invite.code}`
++      : `${product} VIP Creator Program invitation\n${link}\nInvitation code: ${invite.code}`;
+     try {
+       await navigator.clipboard.writeText(text);
+       setMessage(`Copied the invitation for @${invite.username}.`);
+@@ -90,6 +93,11 @@ export function CreatorVipInvitations({ token }: { token: string }) {
+     <h3>VIP Creator Invitations</h3>
+     <p>Generate a creator’s invitation and Shopify discount together. Copy the invitation to send it to the creator.</p>
+     <form onSubmit={issue}>
++      <label htmlFor="vip-creator-product">VIP product</label>
++      <select id="vip-creator-product" value={productCollection} onChange={event => setProductCollection(event.target.value as VipProductCollection)} disabled={working}>
++        <option value="classics">Meaningful Plushie</option>
++        <option value="plush_charms_v1">Meaningful Plush Charm · 1 charm</option>
++      </select>
+       <label htmlFor="vip-creator-username">TikTok username</label>
+       <input id="vip-creator-username" value={username} onChange={event => setUsername(event.target.value)} placeholder="@username" autoComplete="off" spellCheck={false} maxLength={25} required />
+       <button className="button primary" type="submit" disabled={working}>{working ? "Creating invitation…" : "Generate invitation and discount"}</button>
+@@ -98,9 +106,10 @@ export function CreatorVipInvitations({ token }: { token: string }) {
+     <p><a href={programUrl} target="_blank" rel="noreferrer">English signup</a> · <a href={`${programUrl}?lang=ms`} target="_blank" rel="noreferrer">Bahasa Melayu signup</a></p>
+     {invites.length > 0 && <div className="creator-vip-admin__list">
+       <table>
+-        <thead><tr><th>Creator</th><th>Invitation</th><th>Discount</th><th>Status</th><th>Share</th></tr></thead>
++        <thead><tr><th>Creator</th><th>Product</th><th>Invitation</th><th>Discount</th><th>Status</th><th>Share</th></tr></thead>
+         <tbody>{invites.map(invite => <tr key={invite.id}>
+           <td><strong>@{invite.username}</strong>{invite.name && <small>{invite.name} · {invite.phone}</small>}</td>
++          <td>{invite.product_collection === "plush_charms_v1" ? "1 Plush Charm" : "Meaningful Plushie"}</td>
+           <td><code>{invite.code}</code></td>
+           <td><code>{invite.discount_code}</code></td>
+           <td>{invite.redeemed_at ? "Redeemed" : invite.registered_at ? "Details saved · Awaiting order" : invite.ready ? "Ready to send" : invite.activated_at ? "Removed" : "Shopify setup pending"}</td>
+diff --git a/lib/creator-charm-page.ts b/lib/creator-charm-page.ts
+new file mode 100644
+index 0000000..6e7a39f
+--- /dev/null
++++ b/lib/creator-charm-page.ts
+@@ -0,0 +1,19 @@
++export function renderCharmCreatorPage(path: string, ms = false){
++ const t=(en: string,my: string)=>ms?my:en;
++ const names=['penny','benny','renny'];
++ const photos=names.map(name=>`<img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/plush-charm-${name}.jpg" alt="${name[0].toUpperCase()+name.slice(1)} Meaningful Plush Charm" width="800" height="1067">`).join('');
++ return `<!doctype html><html lang="${ms?'ms':'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plush Charm Creator Programme | Meaningful Plushies</title><meta name="description" content="Meet the Meaningful Plush Charm creator programme. Explore the brief, enter your invitation and choose your charm."><link rel="stylesheet" href="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/style.css"><link rel="stylesheet" href="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/vip-dialog.css"><script src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/app.js" defer></script></head><body>
++ <header class="site-header"><a href="${ms?'/ms':'/'}" aria-label="Meaningful Plushies"><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/meaningful-plushies-logo.png" alt="Meaningful Plushies" width="2000" height="800"></a><nav aria-label="${t('Language','Bahasa')}"><a href="${path}" ${ms?'':'aria-current="page"'}>English</a><a href="${path}?lang=ms" ${ms?'aria-current="page"':''}>Malay</a></nav></header>
++ <main><section class="hero wrap"><div class="hero-copy"><p class="eyebrow">${t('VIP Creator Programme','Program Pencipta VIP')}</p><h1>Meaningful<br>Plush Charm</h1><p class="lead">${t('A little charm.<br>A moment worth sharing.','Charm yang kecil.<br>Detik yang penuh makna.')}</p><p>${t('Create a little surprise with a message in your voice. We’re inviting creators to share real moments with Meaningful Plushies.','Cipta kejutan kecil dengan pesanan suara anda. Kami menjemput pencipta untuk berkongsi detik sebenar bersama Meaningful Plushies.')}</p><a class="button" href="#benefits">${t('Start Tour','Mulakan lawatan')}</a></div><div class="hero-charms" aria-label="Penny, Benny and Renny">${photos}</div></section>
++ <section id="benefits" class="section wrap"><header class="section-heading"><p class="eyebrow">${t('Made for meaningful moments','Dicipta untuk detik bermakna')}</p><h2>${t('What you get','Apa yang anda dapat')}</h2><p>${t('The creator programme you know, made a little smaller.','Program pencipta yang anda kenali, kini dalam saiz lebih kecil.')}</p></header><article class="benefit feature"><div><span class="small-label">${t('Your creator gift','Hadiah untuk pencipta')}</span><h3>${t('A free Meaningful Plush Charm','Meaningful Plush Charm percuma')}</h3><p>${t('Choose Penny, Benny or Renny and personalise it with your own voice message. Use your charm to create your first video for the programme.','Pilih Penny, Benny atau Renny dan suaikan dengan pesanan suara anda sendiri. Gunakan charm anda untuk menghasilkan video pertama bagi program ini.')}</p><p class="soft-note">${t('For invited creators. Your personal code covers one charm and free shipping.','Untuk pencipta yang dijemput. Kod peribadi anda meliputi satu charm dan penghantaran percuma.')}</p></div><div class="video-frame portrait"><video muted loop playsinline preload="metadata" poster="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/charm-video-still.jpg" aria-label="${t('Meaningful Plush Charm creator example','Contoh video pencipta Meaningful Plush Charm')}"><source src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/meaningful-plush-charm.mp4" type="video/mp4"></video><button class="video-play" type="button" aria-label="${t('Play or pause video','Mainkan atau jeda video')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7Z" fill="currentColor"/></svg></button></div></article>
++ <div class="benefit-grid"><article class="benefit"><div class="shop-icons" aria-hidden="true"><span>♪</span><svg viewBox="0 0 36 36"><path fill="#ffc438" stroke="#885900" d="M7 12h22l2 17a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z"/><path fill="none" stroke="#4a3000" stroke-width="2" d="M13 14V9a5 5 0 0 1 10 0v5"/></svg></div><h3>${t('Earn affiliate commission','Jana komisen afiliasi')}</h3><p>${t('Add the TikTok Shop product link when you post. Earn commission on eligible sales through your yellow bag link.','Tambah pautan produk TikTok Shop apabila anda membuat hantaran. Jana komisen daripada jualan yang layak melalui pautan beg kuning anda.')}</p></article><article class="benefit"><span class="small-label">${t('Something to look forward to','Sesuatu yang dinanti-nantikan')}</span><h3>${t('Early access to new drops','Akses awal kepada produk baharu')}</h3><p>${t('Be part of our creator community and discover upcoming Meaningful Plushies products.','Jadi sebahagian daripada komuniti pencipta kami dan kenali produk Meaningful Plushies yang akan datang.')}</p><div class="upcoming"><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/upcoming-otter.webp" alt="Otter plushie" loading="lazy"><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/upcoming-capybara.webp" alt="Capybara plushie" loading="lazy"><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/upcoming-photo-bunny.webp" alt="Photo bunny plushie" loading="lazy"></div></article></div></section>
++ <section class="section wrap"><header class="section-heading"><p class="eyebrow">${t('The creator brief','Panduan pencipta')}</p><h2>${t('What we ask of creators','Apa yang kami minta')}</h2></header><div class="brief-grid"><article class="benefit"><h3>${t('Capture a real reaction','Rakam reaksi sebenar')}</h3><p>${t('Record a video surprising your partner or someone special with your personalised Meaningful Plush Charm. Show the moment they hear your voice.','Rakam video anda membuat kejutan untuk pasangan atau insan istimewa dengan Meaningful Plush Charm yang disuaikan. Tunjukkan detik mereka mendengar suara anda.')}</p></article><article class="benefit"><h3>${t('Send your raw footage','Hantar rakaman asal anda')}</h3><p>${t('Send us your original, unedited clips after filming, together with your final video. We need the raw footage to feature your moment in our marketing.','Hantar klip asal yang belum disunting selepas penggambaran, bersama video akhir anda. Kami memerlukan rakaman asal untuk menampilkan detik anda dalam pemasaran kami.')}</p></article><article class="benefit"><h3>${t('Share the moment','Kongsi detik itu')}</h3><p>${t('Tag @meaningfulplushies when you post. Add the TikTok Shop product link if you want to earn affiliate commission.','Tag @meaningfulplushies apabila anda membuat hantaran. Tambah pautan produk TikTok Shop jika anda ingin menjana komisen afiliasi.')}</p></article></div></section>
++ <section class="section wrap filming"><div><p class="eyebrow">${t('Keep it a surprise','Jadikan ia kejutan')}</p><h2>${t('How to film your<br>Meaningful Moment','Cara merakam<br>detik bermakna anda')}</h2><ol class="film-steps"><li><strong>${t('Set up your phone.','Sediakan telefon anda.')}</strong> ${t('Frame both of you and keep the camera rolling.','Pastikan anda berdua berada dalam bingkai dan teruskan rakaman.')}</li><li><strong>${t('Give them the charm.','Hadiahkan charm itu.')}</strong> ${t('Let them discover your personal voice message.','Biarkan mereka mendengar pesanan suara peribadi anda.')}</li><li><strong>${t('Capture their reaction.','Rakam reaksi mereka.')}</strong> ${t('Keep the original clips and share them with us.','Simpan klip asal dan kongsikannya dengan kami.')}</li></ol></div><div class="video-frame landscape"><video muted loop playsinline preload="metadata" poster="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/creator-video-poster.webp" aria-label="${t('Gifting reaction example','Contoh reaksi menerima hadiah')}"><source src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/creator-video-examples.mp4" type="video/mp4"></video><button class="video-play" type="button" aria-label="${t('Play or pause video','Mainkan atau jeda video')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7Z" fill="currentColor"/></svg></button></div></section>
++ <section class="section wrap about"><div><p class="eyebrow">${t('About us','Tentang kami')}</p><h2>${t('A young plushie brand<br>with real momentum','Jenama plushie muda<br>dengan momentum sebenar')}</h2><p>${t('Meaningful Plushies started development in September 2025 and launched on January 10. In early February, one TikTok post went viral and the second restock sold out in 2 days.','Meaningful Plushies mula dibangunkan pada September 2025 dan dilancarkan pada 10 Januari. Pada awal Februari, satu hantaran TikTok menjadi tular dan stok kedua habis dalam 2 hari.')}</p><span class="pill">${t('Sold out in 2 days','Habis dijual dalam 2 hari')}</span></div><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/creator-restock.jpeg" alt="Meaningful Plushies ready for restock" loading="lazy"></section>
++ <section class="section wrap join"><p class="eyebrow">${t('Your next meaningful moment','Detik bermakna anda seterusnya')}</p><h2>${t('Let’s create something<br>meaningful together','Mari cipta sesuatu<br>yang bermakna bersama')}</h2><p>${t('Read the brief above, then use your invitation code to join and choose your charm.','Baca panduan di atas, kemudian gunakan kod jemputan anda untuk menyertai dan memilih charm.')}</p><button type="button" class="button" data-open-signup>${t('Join the creator programme','Sertai program pencipta')}</button></section></main>
++ <footer><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/meaningful-plushies-logo.png" alt="Meaningful Plushies"><p>Meaningful Plush Charm · ${t('Creator Programme','Program Pencipta')}</p></footer>
++ <button type="button" class="sound" id="sound" aria-label="${t('Turn video sound on','Hidupkan bunyi video')}" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9Z"/><path class="sound-on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="sound-off" d="m16 10 5 5m0-5-5 5"/></svg></button>
++ <dialog id="signup" class="creator-application" aria-labelledby="signup-title"><header class="dialog-header creator-application__header"><h2 id="signup-title">${t('Customise your plush charm','Suaikan plush charm anda')}</h2><button class="close creator-application__close" type="button" data-close aria-label="${t('Close','Tutup')}">×</button></header><div class="dialog-body creator-application__body"><section class="creator-application__example" aria-labelledby="creator-example-title"><h3 id="creator-example-title">${t("What we want to see","Video yang kami mahukan")}</h3><p>${t("Film yourself surprising your partner with a Meaningful Plush Charm. Capture their reaction when they hear your voice message. Use this video as a guide.","Rakam diri anda ketika membuat kejutan untuk pasangan dengan menghadiahkan Meaningful Plush Charm. Rakam reaksi mereka apabila mendengar pesanan suara anda. Gunakan video ini sebagai panduan.")}</p><video controls playsinline preload="metadata" poster="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/creator-video-poster.webp" width="720" height="404" aria-label="${t("Example of the video we want creators to film","Contoh video yang kami mahu pencipta rakam")}"><source src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/creator-video-examples.mp4" type="video/mp4"></video></section><form id="invite-form" class="creator-application__form" data-step="invite"><h3>${t('Your invitation','Jemputan anda')}</h3><p>${t('Enter the VIP code we sent you. Your TikTok username is already linked to your invitation.','Masukkan kod VIP yang kami hantar. Nama pengguna TikTok anda telah dipautkan kepada jemputan anda.')}</p><label>${t('Invitation code','Kod jemputan')}<input name="invite" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" placeholder="VIP-…"></label><p class="error" role="alert" hidden></p><button class="button" type="submit">${t('Continue','Teruskan')}</button></form>
++ <form id="details-form" class="creator-application__form" data-step="details" hidden><h3>${t("Your creator details","Maklumat pencipta anda")}</h3><label>${t("Name","Nama")}<input name="name" required autocomplete="name" maxlength="100"></label><label>${t("WhatsApp number","Nombor WhatsApp")}<input name="phone" required type="tel" autocomplete="tel" maxlength="40" placeholder="+60 12 345 6789"></label><label>${t("TikTok username","Nama pengguna TikTok")}<input name="username" readonly aria-describedby="username-note"></label><small class="field-help" id="username-note">${t("This TikTok username is linked to your invitation.","Nama pengguna TikTok ini dipautkan kepada jemputan anda.")}</small><aside class="raw-note creator-application__footage"><p><strong>${t("Raw footage is required.","Rakaman asal mesti dihantar.")}</strong> ${t("Send your original, unedited clips and final video after filming.","Hantar klip asal yang belum disunting dan video akhir anda selepas penggambaran.")}</p><label class="consent creator-application__consent"><input name="consent" type="checkbox" required><span>${t("I confirm I will send my raw footage. I allow Meaningful Plushies to use, edit, publish and reuse my videos and raw footage for marketing on its website, social media and paid advertising.","Saya mengesahkan bahawa saya akan menghantar rakaman asal saya. Saya membenarkan Meaningful Plushies menggunakan, menyunting, menerbitkan dan menggunakan semula video serta rakaman asal saya bagi tujuan pemasaran di laman web, media sosial dan iklan berbayar.")}</span></label></aside><p class="error" role="alert" hidden></p><button class="button" type="submit">${t("Submit details","Hantar maklumat")}</button></form>
++ <section class="creator-application__confirmation" data-step="claim" hidden><p class="eyebrow">${t('You’re in','Anda telah menyertai')}</p><h3>${t('Your charm code is ready','Kod charm anda telah sedia')}</h3><p>${t('100% off one Meaningful Plush Charm, with free shipping.','Diskaun 100% untuk satu Meaningful Plush Charm, dengan penghantaran percuma.')}</p><div class="discount"><code id="discount-code"></code><button type="button" class="text-button" id="copy-code">${t('Copy code','Salin kod')}</button></div><fieldset class="choices"><legend>${t('Choose your charm','Pilih charm anda')}</legend><div class="charm-options">${names.map((name,i)=>`<label><input type="radio" name="character" value="${name}" ${i===0?'checked':''}><span><img src="https://meaningful-plushies-fulfilment.vercel.app/charm-creators/assets/plush-charm-${name}.jpg" alt=""><strong>${name[0].toUpperCase()+name.slice(1)}</strong></span></label>`).join('')}</div></fieldset><fieldset class="choices"><legend>${t('Voice message length','Tempoh pesanan suara')}</legend><div class="duration-options">${[5,10,20].map(length=>`<label><input type="radio" name="duration" value="${length}" ${length===10?'checked':''}><span>${length} ${t('seconds','saat')}</span></label>`).join('')}</div></fieldset><a class="button" id="customise-link" aria-disabled="true">${t('Customise your plush charm','Suaikan plush charm anda')}</a><button type="button" class="text-button" id="edit-details">${t('Edit your details','Edit maklumat anda')}</button><p class="field-help">${t('You can return with the same invitation code to update your details.','Anda boleh kembali dengan kod jemputan yang sama untuk mengemas kini maklumat anda.')}</p></section><p id="dialog-status" role="status" class="field-help"></p></div></dialog></body></html>`;
++}
+diff --git a/lib/creator-vip-native-discounts.ts b/lib/creator-vip-native-discounts.ts
+index 7cb0ab5..bc1320a 100644
+--- a/lib/creator-vip-native-discounts.ts
++++ b/lib/creator-vip-native-discounts.ts
+@@ -1,15 +1,6 @@
+ import { shopDomain, shopifyGraphql } from "./shopify-orders";
+-
+-const productOptions = new Set([
+-  "build-your-meaningful-plushie-wa-b-5s", "build-your-meaningful-plushie-wa-b-10s", "build-your-meaningful-plushie-wa-b-20s",
+-  "build-your-meaningful-plushie-wa-h-5s", "build-your-meaningful-plushie-wa-h-10s", "hunnie-wa-order",
+-  "build-your-meaningful-plushie-wa-t-5s", "build-your-meaningful-plushie-wa-t-10s", "tootsie-wa-order",
+-  "build-your-meaningful-plushie-wa-d-5s", "build-your-meaningful-plushie-wa-d-10s", "dragon-warrior-wa-order",
+-]);
+-
+-export function vipProductHandle(value: unknown) {
+-  return typeof value === "string" && productOptions.has(value) ? value : "";
+-}
++import { vipProductHandle, type VipProductCollection } from "./creator-vip-products";
++export { vipProductHandle } from "./creator-vip-products";
+ 
+ export function vipShippingCode(inviteId: string) {
+   return `VIP-SHIP-${inviteId.replaceAll("-", "").slice(0, 20).toUpperCase()}`;
+@@ -68,7 +59,9 @@ async function ensureDiscount<T extends { code: string; title: string }>(domain:
+   throw new Error(reason);
+ }
+ 
+-export async function provisionVipNativeDiscounts(invite: { id: string; username: string; discount_code: string }, handle: string) {
++export async function provisionVipNativeDiscounts(invite: { id: string; username: string; discount_code: string; product_collection?: VipProductCollection }, handle: string) {
++  const collection = invite.product_collection ?? "classics";
++  if (!vipProductHandle(handle, collection)) throw new Error("This product is not included in the invitation.");
+   const domain = shopDomain();
+   if (!domain) throw new Error("Shopify shop domain is not configured.");
+   const lookup = await shopifyGraphql<{
+@@ -91,7 +84,7 @@ export async function provisionVipNativeDiscounts(invite: { id: string; username
+   const productId = await ensureDiscount(domain, "product", {
+     ...base,
+     code: invite.discount_code,
+-    title: `VIP Creator Plushie - ${suffix}`,
++    title: `VIP Creator ${collection === "plush_charms_v1" ? "Plush Charm" : "Plushie"} - ${suffix}`,
+     combinesWith: { productDiscounts: false, orderDiscounts: false, shippingDiscounts: true },
+     customerGets: {
+       items: { products: { productVariantsToAdd: [variant.id] } },
+diff --git a/lib/creator-vip-products.ts b/lib/creator-vip-products.ts
+new file mode 100644
+index 0000000..ba551c7
+--- /dev/null
++++ b/lib/creator-vip-products.ts
+@@ -0,0 +1,31 @@
++export type VipProductCollection = "classics" | "plush_charms_v1";
++
++export const vipCharmProducts = {
++  penny: { 5: "p-5-meaningful-plush-charm", 10: "p-10s-meaningful-plush-charm-copy", 20: "p-20s-meaningful-plush-charm" },
++  benny: { 5: "b-20s-meaningful-plush-charm", 10: "b-10s-meaningful-plush-charm", 20: "b-20s-meaningful-plush-charm-1" },
++  renny: { 5: "r-5s-meaningful-plush-charm", 10: "r-10s-meaningful-plush-charm", 20: "r-20s-meaningful-plush-charm" },
++} as const;
++
++const plushies = [
++  "build-your-meaningful-plushie-wa-b-5s", "build-your-meaningful-plushie-wa-b-10s", "build-your-meaningful-plushie-wa-b-20s",
++  "build-your-meaningful-plushie-wa-h-5s", "build-your-meaningful-plushie-wa-h-10s", "hunnie-wa-order",
++  "build-your-meaningful-plushie-wa-t-5s", "build-your-meaningful-plushie-wa-t-10s", "tootsie-wa-order",
++  "build-your-meaningful-plushie-wa-d-5s", "build-your-meaningful-plushie-wa-d-10s", "dragon-warrior-wa-order",
++];
++const products = {
++  classics: new Set(plushies),
++  plush_charms_v1: new Set<string>(Object.values(vipCharmProducts).flatMap(lengths => Object.values(lengths))),
++};
++
++export function vipProductCollection(value: unknown): VipProductCollection | null {
++  if (value === undefined || value === "classics") return "classics";
++  return value === "plush_charms_v1" ? value : null;
++}
++
++export function vipProductHandle(value: unknown, collection: VipProductCollection = "classics") {
++  return typeof value === "string" && products[collection].has(value) ? value : "";
++}
++
++export function vipProgramUrl(collection: VipProductCollection = "classics") {
++  return `https://meaningfulplushies.com/apps/closer/${collection === "plush_charms_v1" ? "charm-creators" : "creators"}`;
++}
+diff --git a/lib/creator-vip.ts b/lib/creator-vip.ts
+index e135daa..114bee8 100644
+--- a/lib/creator-vip.ts
++++ b/lib/creator-vip.ts
+@@ -3,8 +3,9 @@ import { provisionVipNativeDiscounts, vipProductHandle, vipShippingCode } from "
+ import { createCreatorSampleDiscountCode } from "./manual-orders";
+ import { mobileServiceClient } from "./mobile-api";
+ import { syncVipRedemptions } from "./creator-vip-redemption";
++import { vipProductCollection, type VipProductCollection } from "./creator-vip-products";
+ 
+-const inviteFields = "id,code,username,discount_code,sample_id,activated_at,registered_at,name,phone,consent_version,created_at,discount_mode,selected_product_handle,shipping_discount_id,redeemed_at";
++const inviteFields = "id,code,username,product_collection,discount_code,sample_id,activated_at,registered_at,name,phone,consent_version,created_at,discount_mode,selected_product_handle,shipping_discount_id,redeemed_at";
+ const usableInvite = "sample_id.not.is.null,and(discount_mode.eq.native,activated_at.not.is.null,shipping_discount_id.is.null)";
+ 
+ export function isVipInviteReady(invite: { sample_id: string | null; activated_at: string | null; discount_mode: string; shipping_discount_id: string | null; redeemed_at: string | null }) {
+@@ -54,12 +55,12 @@ export async function listVipInvites() {
+   return syncVipRedemptions(data);
+ }
+ 
+-async function reserveVipInvite(username: string) {
++async function reserveVipInvite(username: string, collection: VipProductCollection) {
+   const db = mobileServiceClient();
+-  const base = `FREE-${username.toUpperCase().replace(/[._]+/g, "-").replace(/^-|-$/g, "")}`;
++  const base = `FREE-${collection === "plush_charms_v1" ? "CHARM-" : ""}${username.toUpperCase().replace(/[._]+/g, "-").replace(/^-|-$/g, "")}`;
+   for (let suffix = 1; suffix <= 100; suffix++) {
+     const { data: existing, error: lookupError } = await db.from("creator_vip_invites")
+-      .select(inviteFields).eq("username", username).maybeSingle();
++      .select(inviteFields).eq("username", username).eq("product_collection", collection).maybeSingle();
+     if (lookupError) throw lookupError;
+     if (existing) return existing;
+ 
+@@ -71,7 +72,7 @@ async function reserveVipInvite(username: string) {
+ 
+     const random = randomBytes(8).toString("hex").toUpperCase();
+     const { data, error } = await db.from("creator_vip_invites").insert({
+-      code: `VIP-${random.slice(0, 8)}-${random.slice(8)}`, username, discount_code: discount,
++      code: `VIP-${random.slice(0, 8)}-${random.slice(8)}`, username, product_collection: collection, discount_code: discount,
+     }).select(inviteFields).single();
+     if (!error) return data;
+     if (error.code !== "23505") throw error;
+@@ -79,16 +80,22 @@ async function reserveVipInvite(username: string) {
+   throw new Error("No available discount code for this TikTok username.");
+ }
+ 
+-export async function issueVipInvite(username: string) {
+-  const invite = await reserveVipInvite(username);
++export async function issueVipInvite(username: string, collection: VipProductCollection = "classics") {
++  if (!vipProductCollection(collection)) throw new Error("Choose a VIP product.");
++  const invite = await reserveVipInvite(username, collection);
+   if (invite.activated_at) return (await syncVipRedemptions([invite]))[0];
+ 
+   const db = mobileServiceClient();
+   let activation: { sample_id: string | null; discount_mode: "native" | "function"; activated_at: string };
+   try {
+-    const discountId = await createCreatorSampleDiscountCode(invite.discount_code, `@${invite.username}`, "classics", { recoverExisting: true });
+-    await saveVipLedgerSample(invite, discountId);
+-    activation = { sample_id: invite.id, discount_mode: "function", activated_at: new Date().toISOString() };
++    // Charms use a single fixed-value discount for the selected charm, never a bundle.
++    if (collection === "plush_charms_v1") {
++      activation = { sample_id: null, discount_mode: "native", activated_at: new Date().toISOString() };
++    } else {
++      const discountId = await createCreatorSampleDiscountCode(invite.discount_code, `@${invite.username}`, "classics", { recoverExisting: true });
++      await saveVipLedgerSample(invite, discountId);
++      activation = { sample_id: invite.id, discount_mode: "function", activated_at: new Date().toISOString() };
++    }
+   } catch (error) {
+     if (!(error instanceof Error) || !/Shop must be on a Shopify Plus plan to activate functions from a custom app/i.test(error.message)) throw error;
+     activation = { sample_id: null, discount_mode: "native", activated_at: new Date().toISOString() };
+@@ -104,28 +111,28 @@ export async function issueVipInvite(username: string) {
+   return activated;
+ }
+ 
+-async function saveVipLedgerSample(invite: { id: string; username: string; discount_code: string; created_at: string }, discountId: string) {
++async function saveVipLedgerSample(invite: { id: string; username: string; discount_code: string; created_at: string; product_collection: VipProductCollection }, discountId: string) {
+   const db = mobileServiceClient();
+   const { error: ledgerError } = await db.from("creator_free_samples").upsert({
+     id: invite.id,
+     creator_name: `@${invite.username}`,
+     creator_url: `https://www.tiktok.com/@${invite.username}`,
+     sample_code: invite.discount_code,
+-    product_collection: "classics",
++    product_collection: invite.product_collection,
+     shopify_discount_id: discountId,
+     given_at: invite.created_at,
+-    notes: "VIP Creator Program",
++    notes: invite.product_collection === "plush_charms_v1" ? "VIP Plush Charm Creator Program - one charm" : "VIP Creator Program",
+   }, { onConflict: "id", ignoreDuplicates: true });
+   if (ledgerError) throw ledgerError;
+ }
+ 
+-export async function checkVipInvite(value: unknown) {
++export async function checkVipInvite(value: unknown, collection: VipProductCollection = "classics") {
+   const code = inviteCode(value);
+   if (!code) return { error: "invalid_invite" };
+   const { data, error } = await mobileServiceClient().from("creator_vip_invites")
+     .select(inviteFields).eq("code", code).maybeSingle();
+   if (error) throw error;
+-  if (!data) return { error: "invalid_invite" };
++  if (!data || data.product_collection !== collection) return { error: "invalid_invite" };
+   const [invite] = await syncVipRedemptions([data]);
+   if (invite.redeemed_at) return { error: "used_invite" };
+   if (!isVipInviteReady(invite)) return { error: "invalid_invite" };
+@@ -138,7 +145,7 @@ export async function checkVipInvite(value: unknown) {
+   };
+ }
+ 
+-export async function registerVipCreator(input: { invite?: unknown; name?: unknown; phone?: unknown; consent?: unknown }) {
++export async function registerVipCreator(input: { invite?: unknown; name?: unknown; phone?: unknown; consent?: unknown; productCollection?: VipProductCollection }) {
+   const code = inviteCode(input.invite);
+   if (!code) return { error: "invalid_invite" };
+   const name = typeof input.name === "string" ? input.name.trim() : "";
+@@ -149,7 +156,7 @@ export async function registerVipCreator(input: { invite?: unknown; name?: unkno
+   const { data: previous, error: readError } = await db.from("creator_vip_invites")
+     .select(inviteFields).eq("code", code).maybeSingle();
+   if (readError) throw readError;
+-  if (!previous) return { error: "invalid_invite" };
++  if (!previous || previous.product_collection !== (input.productCollection ?? "classics")) return { error: "invalid_invite" };
+   const [invite] = await syncVipRedemptions([previous]);
+   if (invite.redeemed_at) return { error: "used_invite" };
+   if (!isVipInviteReady(invite)) return { error: "invalid_invite" };
+@@ -165,10 +172,11 @@ export async function registerVipCreator(input: { invite?: unknown; name?: unkno
+   return { error: "used_invite" };
+ }
+ 
+-export async function claimVipProduct(input: { invite?: unknown; claimToken?: unknown; product?: unknown }) {
++export async function claimVipProduct(input: { invite?: unknown; claimToken?: unknown; product?: unknown; productCollection?: VipProductCollection }) {
+   const code = inviteCode(input.invite);
+   const token = input.claimToken;
+-  const product = vipProductHandle(input.product);
++  const collection = input.productCollection ?? "classics";
++  const product = vipProductHandle(input.product, collection);
+   if (!code || !product || typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token) ||
+       !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(vipClaimToken(code), "hex"))) return { error: "invalid_invite" };
+ 
+@@ -176,7 +184,7 @@ export async function claimVipProduct(input: { invite?: unknown; claimToken?: un
+   const { data: previous, error: readError } = await db.from("creator_vip_invites")
+     .select(inviteFields).eq("code", code).eq("discount_mode", "native").not("registered_at", "is", null).maybeSingle();
+   if (readError) throw readError;
+-  if (!previous) return { error: "invalid_invite" };
++  if (!previous || previous.product_collection !== collection) return { error: "invalid_invite" };
+   const [current] = await syncVipRedemptions([previous]);
+   if (current.redeemed_at) return { error: "used_invite" };
+   const { data: reserved, error: reserveError } = await db.from("creator_vip_invites")
+diff --git a/supabase/migrations/20261201173919_creator_vip_product_choice.sql b/supabase/migrations/20261201173919_creator_vip_product_choice.sql
+new file mode 100644
+index 0000000..04a2e5b
+--- /dev/null
++++ b/supabase/migrations/20261201173919_creator_vip_product_choice.sql
+@@ -0,0 +1,10 @@
++alter table public.creator_vip_invites
++  add column product_collection text not null default 'classics'
++    check (product_collection in ('classics', 'plush_charms_v1'));
++
++-- One invitation per creator and programme. Preserve every existing invitation.
++alter table public.creator_vip_invites
++  drop constraint creator_vip_invites_username_key,
++  drop constraint creator_vip_invites_phone_key,
++  add constraint creator_vip_invites_username_collection_key unique (username, product_collection),
++  add constraint creator_vip_invites_phone_collection_key unique (phone, product_collection);
+diff --git a/tests/creator-charm-vip.test.mts b/tests/creator-charm-vip.test.mts
+new file mode 100644
+index 0000000..285bec4
+--- /dev/null
++++ b/tests/creator-charm-vip.test.mts
+@@ -0,0 +1,49 @@
++import {beforeEach,expect,it,vi} from 'vitest';
++const mocks=vi.hoisted(()=>({graphql:vi.fn()}));
++vi.mock('../lib/shopify-orders',()=>({shopDomain:()=> 'test.myshopify.com',shopifyGraphql:mocks.graphql}));
++import {provisionVipNativeDiscounts} from '../lib/creator-vip-native-discounts';
++import {vipCharmProducts,vipProductHandle,vipProductCollection,vipProgramUrl} from '../lib/creator-vip-products';
++import {renderCharmCreatorPage} from '../lib/creator-charm-page';
++
++beforeEach(()=>vi.resetAllMocks());
++it('separates the two invitation programmes and rejects other collections',()=>{
++ expect(vipProductCollection(undefined)).toBe('classics');
++ expect(vipProductCollection('ugc_all')).toBeNull();
++ expect(vipProductHandle(vipCharmProducts.penny[10])).toBe('');
++ expect(vipProductHandle('hunnie-wa-order','plush_charms_v1')).toBe('');
++ expect(vipProductHandle(vipCharmProducts.benny[5],'plush_charms_v1')).toBe('b-20s-meaningful-plush-charm');
++ expect(vipProgramUrl('plush_charms_v1')).toContain('/charm-creators');
++ expect(vipProgramUrl()).toMatch(/\/creators$/);
++});
++it('caps a charm reward to one unit value and creates combinable free shipping',async()=>{
++ const variant='gid://shopify/ProductVariant/48982323003463';
++ mocks.graphql.mockResolvedValueOnce({data:{productByIdentifier:{handle:vipCharmProducts.penny[10],variants:{nodes:[{id:variant,price:'75.00'}]}}}})
++  .mockResolvedValueOnce({data:{discountCodeBasicCreate:{codeDiscountNode:{id:'product-discount'}}}})
++  .mockResolvedValueOnce({data:{discountCodeFreeShippingCreate:{codeDiscountNode:{id:'shipping-discount'}}}});
++ await expect(provisionVipNativeDiscounts({id:'aabb-ccdd',username:'creator',discount_code:'FREE-CHARM-CREATOR',product_collection:'plush_charms_v1'},vipCharmProducts.penny[10]))
++  .resolves.toEqual({productId:'product-discount',shippingId:'shipping-discount'});
++ const product=mocks.graphql.mock.calls[1][2].input,shipping=mocks.graphql.mock.calls[2][2].input;
++ expect(product.customerGets).toEqual({items:{products:{productVariantsToAdd:[variant]}},value:{discountAmount:{amount:'75.00',appliesOnEachItem:false}}});
++ expect(product.usageLimit).toBe(1);expect(product.appliesOncePerCustomer).toBe(true);
++ expect(product.combinesWith).toEqual({productDiscounts:false,orderDiscounts:false,shippingDiscounts:true});
++ expect(shipping.destination).toEqual({all:true});expect(shipping.combinesWith.productDiscounts).toBe(true);
++ expect(shipping.usageLimit).toBe(1);
++});
++it('rejects a plushie handle for a charm invitation before contacting Shopify',async()=>{
++ await expect(provisionVipNativeDiscounts({id:'id',username:'creator',discount_code:'FREE',product_collection:'plush_charms_v1'},'hunnie-wa-order')).rejects.toThrow('not included');
++ expect(mocks.graphql).not.toHaveBeenCalled();
++});
++it('keeps the existing plushie entitlement and discount naming',async()=>{
++ mocks.graphql.mockResolvedValueOnce({data:{productByIdentifier:{handle:'hunnie-wa-order',variants:{nodes:[{id:'variant',price:'135.00'}]}}}})
++ .mockResolvedValueOnce({data:{discountCodeBasicCreate:{codeDiscountNode:{id:'product'}}}})
++ .mockResolvedValueOnce({data:{discountCodeFreeShippingCreate:{codeDiscountNode:{id:'shipping'}}}});
++ await provisionVipNativeDiscounts({id:'existing-id',username:'old',discount_code:'FREE-OLD'},'hunnie-wa-order');
++ expect(mocks.graphql.mock.calls[1][2].input.title).toBe('VIP Creator Plushie - @old - existing-id');
++});
++it.each([false,true])('publishes the full charm page without demo controls (Malay: %s)',ms=>{
++ const html=renderCharmCreatorPage('/apps/closer/charm-creators',ms);
++ expect(html).toContain(ms?'untuk satu Meaningful Plush Charm':'off one Meaningful Plush Charm');
++ expect(html).toContain('name="username" readonly');
++ expect(html).toContain('/apps/closer/charm-creators?lang=ms');
++ for(const text of ['try-demo','Local preview','No real Shopify','Demo code','/api/demo','/customise"'])expect(html).not.toContain(text);
++});
+diff --git a/tests/creator-vip-lifecycle.test.mts b/tests/creator-vip-lifecycle.test.mts
+new file mode 100644
+index 0000000..4f3e587
+--- /dev/null
++++ b/tests/creator-vip-lifecycle.test.mts
+@@ -0,0 +1,68 @@
++import {beforeEach,expect,it,vi} from 'vitest';
++const mocks=vi.hoisted(()=>({db:vi.fn(),native:vi.fn(),sample:vi.fn(),sync:vi.fn()}));
++vi.mock('../lib/mobile-api',()=>({mobileServiceClient:mocks.db}));
++vi.mock('../lib/creator-vip-native-discounts',async()=>{
++ const products=await import('../lib/creator-vip-products');
++ return {provisionVipNativeDiscounts:mocks.native,vipProductHandle:products.vipProductHandle,vipShippingCode:()=> 'VIP-SHIP-QA'};
++});
++vi.mock('../lib/manual-orders',()=>({createCreatorSampleDiscountCode:mocks.sample}));
++vi.mock('../lib/creator-vip-redemption',()=>({syncVipRedemptions:mocks.sync}));
++import {checkVipInvite,registerVipCreator,claimVipProduct,issueVipInvite} from '../lib/creator-vip';
++
++const invitation={id:'id',code:'VIP-AABBCCDD-11223344',username:'creator',discount_code:'FREE-CHARM-CREATOR',product_collection:'plush_charms_v1',discount_mode:'native',activated_at:'2026-12-01',sample_id:null,shipping_discount_id:null,redeemed_at:null,registered_at:'2026-12-01',name:'Creator',phone:'+60122260100',consent_version:'v1',selected_product_handle:null};
++function query(result:unknown){const q:any={};for(const name of ['select','eq','is','not','or','insert','update','upsert','order','limit'])q[name]=vi.fn(()=>q);q.maybeSingle=vi.fn(async()=>result);q.single=q.maybeSingle;q.then=(resolve:any)=>Promise.resolve(result).then(resolve);return q;}
++beforeEach(()=>{vi.resetAllMocks();process.env.SHOPIFY_CLIENT_SECRET='test-only-secret';mocks.sync.mockImplementation(async x=>x);});
++it('reopens a submitted invitation with saved details and the same claim code',async()=>{
++ mocks.db.mockReturnValue({from:()=>query({data:invitation,error:null})});
++ const first=await checkVipInvite(invitation.code,'plush_charms_v1'),again=await checkVipInvite(invitation.code,'plush_charms_v1');
++ expect(first).toMatchObject({username:'@creator',name:'Creator',phone:'+60122260100',discount:invitation.discount_code});
++ expect(again).toEqual(first);expect(mocks.native).not.toHaveBeenCalled();
++});
++it('rejects the right code on the wrong programme page',async()=>{
++ mocks.db.mockReturnValue({from:()=>query({data:invitation,error:null})});
++ expect(await checkVipInvite(invitation.code)).toEqual({error:'invalid_invite'});
++ expect(await registerVipCreator({invite:invitation.code,name:'X',phone:'+60122260100',consent:true})).toEqual({error:'invalid_invite'});
++});
++it('updates details without redeeming the invitation or changing its username',async()=>{
++ const read=query({data:invitation,error:null}),save=query({data:invitation,error:null});
++ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(save)});
++ const result=await registerVipCreator({invite:invitation.code,name:'Updated',phone:'0122260100',consent:true,productCollection:'plush_charms_v1'});
++ expect(result).toHaveProperty('discount',invitation.discount_code);
++ expect(save.update).toHaveBeenCalledWith({name:'Updated',phone:'+60122260100',registered_at:invitation.registered_at,consent_version:'creator-marketing-v1'});
++});
++it('does not reopen an invitation after Shopify confirms redemption',async()=>{
++ mocks.db.mockReturnValue({from:()=>query({data:invitation,error:null})});
++ mocks.sync.mockResolvedValue([{...invitation,redeemed_at:'2026-12-02'}]);
++ expect(await checkVipInvite(invitation.code,'plush_charms_v1')).toEqual({error:'used_invite'});
++});
++it('returns the same existing charm invitation without issuing another sample',async()=>{
++ const read=query({data:invitation,error:null});mocks.db.mockReturnValue({from:()=>read});
++ expect(await issueVipInvite('creator','plush_charms_v1')).toEqual(invitation);
++ expect(read.eq).toHaveBeenCalledWith('product_collection','plush_charms_v1');
++ expect(mocks.sample).not.toHaveBeenCalled();expect(mocks.native).not.toHaveBeenCalled();
++});
++it('rejects a full plushie selection even with a valid charm claim token',async()=>{
++ mocks.db.mockReturnValue({from:()=>query({data:invitation,error:null})});
++ const opened=await checkVipInvite(invitation.code,'plush_charms_v1');
++ expect(await claimVipProduct({invite:invitation.code,claimToken:opened.claimToken,product:'hunnie-wa-order',productCollection:'plush_charms_v1'})).toEqual({error:'invalid_invite'});
++ expect(mocks.native).not.toHaveBeenCalled();
++});
++it('issues one username-based charm invitation without creating a two-code bundle',async()=>{
++ const lookup=query({data:null,error:null}),count=query({count:0,error:null}),insert=query({data:{...invitation,activated_at:null},error:null}),activate=query({data:invitation,error:null});
++ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(lookup).mockReturnValueOnce(count).mockReturnValueOnce(insert).mockReturnValueOnce(activate)});
++ const result=await issueVipInvite('creator','plush_charms_v1');
++ expect(result.discount_code).toBe('FREE-CHARM-CREATOR');
++ expect(insert.insert).toHaveBeenCalledOnce();expect(insert.insert.mock.calls[0][0]).toMatchObject({username:'creator',product_collection:'plush_charms_v1',discount_code:'FREE-CHARM-CREATOR'});
++ expect(activate.update).toHaveBeenCalledWith(expect.objectContaining({discount_mode:'native',sample_id:null}));
++ expect(mocks.sample).not.toHaveBeenCalled();
++});
++it('pairs the selected charm discount to the same sample ledger ID used by order matching',async()=>{
++ const handle='p-10s-meaningful-plush-charm-copy';
++ const read=query({data:invitation,error:null}),reserve=query({data:{...invitation,selected_product_handle:handle},error:null}),ledger=query({error:null}),save=query({error:null});
++ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(reserve).mockReturnValueOnce(ledger).mockReturnValueOnce(save)});
++ const opened=await checkVipInvite(invitation.code,'plush_charms_v1');
++ mocks.native.mockResolvedValue({productId:'shopify-product-discount',shippingId:'shopify-shipping-discount'});
++ expect(await claimVipProduct({invite:invitation.code,claimToken:opened.claimToken,product:handle,productCollection:'plush_charms_v1'})).toEqual({discount:invitation.discount_code,shippingDiscount:'VIP-SHIP-QA'});
++ expect(ledger.upsert).toHaveBeenCalledWith(expect.objectContaining({id:invitation.id,sample_code:invitation.discount_code,product_collection:'plush_charms_v1',shopify_discount_id:'shopify-product-discount'}),expect.anything());
++ expect(save.update).toHaveBeenCalledWith({sample_id:invitation.id,shipping_discount_id:'shopify-shipping-discount'});
++});

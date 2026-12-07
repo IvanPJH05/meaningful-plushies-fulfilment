@@ -1,0 +1,44 @@
+diff --git a/lib/importer.ts b/lib/importer.ts
+index e160573..b7800c7 100644
+--- a/lib/importer.ts
++++ b/lib/importer.ts
+@@ -456,7 +456,20 @@ export function shopifyOrderToFulfilmentOrders(
+       : Array.isArray(lineItemNodes)
+         ? lineItemNodes
+         : [];
+-  const lineItems = rawLineItems.length ? rawLineItems : [{}];
++  const shirtReference = (line: unknown) => shopifyLineAttributeValue(line, ["_mp_shirt_design"]);
++  const sessionReference = (line: unknown) => shopifyLineAttributeValue(line, ["customisation_session_id"]);
++  const matchedShirts = new Set<unknown>();
++  for (const shirt of rawLineItems) {
++    if (shopifyLineAttributeValue(shirt, ["_mp_billy_shirt"]) !== "yes" ||
++      !/^custom plushie shirt add-on\b/i.test(shopifyLineName(shirt))) continue;
++    const designId = shirtReference(shirt);
++    const sessionId = sessionReference(shirt);
++    if (designId && sessionId && rawLineItems.some(line =>
++      shopifyLineCharacter(shopifyLineName(line)).toLowerCase() === "billy" &&
++      shirtReference(line) === designId && sessionReference(line) === sessionId)) matchedShirts.add(shirt);
++  }
++  const lineItems = rawLineItems.length ? rawLineItems.filter(line => !matchedShirts.has(line)) : [{}];
++  const pricedItems = rawLineItems.length ? rawLineItems : lineItems;
+   const metafieldPersonalizations = personalizationBlocks(rawPersonalization);
+   const total = Math.max(lineItems.length, metafieldPersonalizations.length, 1);
+   const shippingAddress = shopifyOrder.shipping_address ?? shopifyOrder.shippingAddress ?? {};
+@@ -477,7 +490,7 @@ export function shopifyOrderToFulfilmentOrders(
+   const isZeroCashOrder = totalAmount === 0;
+   const productDiscountAmount = creatorFreeOrder
+     ? subtotalAmount
+-    : isZeroCashOrder ? 0 : lineItems.reduce((sum, lineItem) => sum + shopifyLineDiscount(lineItem), 0);
++    : isZeroCashOrder ? 0 : pricedItems.reduce((sum, lineItem) => sum + shopifyLineDiscount(lineItem), 0);
+   const shippingDiscountAmount = isZeroCashOrder ? shippingAmount : Math.max(0, discountAmount - productDiscountAmount);
+   const customerName = shopifyAddressName(shippingAddress)
+     || shopifyAddressName(billingAddress)
+@@ -527,7 +540,7 @@ export function shopifyOrderToFulfilmentOrders(
+       address: address || current?.address || "",
+       currency: String(shopifyOrder.currency ?? shopifyOrder.currencyCode ?? current?.currency ?? "MYR"),
+       subtotalAmount: isZeroCashOrder && subtotalAmount <= 0
+-        ? lineItems.reduce((sum, item) => sum + shopifyLinePrice(item) * shopifyLineQuantity(item), 0)
++        ? pricedItems.reduce((sum, item) => sum + shopifyLinePrice(item) * shopifyLineQuantity(item), 0)
+         : subtotalAmount || current?.subtotalAmount || 0,
+       shippingAmount: shippingAmount || current?.shippingAmount || 0,
+       // A zero total is meaningful for an influencer claim. Do not let a

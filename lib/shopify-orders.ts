@@ -36,7 +36,7 @@ const ORDER_SELECTION = `
   shippingAddress { name address1 address2 city province zip country phone }
   billingAddress { name address1 address2 city province zip country phone }
   shippingLine { title }
-  uploadLiftFormData: metafield(namespace: $uploadLiftNamespace, key: $uploadLiftKey) { value }
+  uploadLiftFormData: metafield(namespace: $uploadLiftNamespace, key: $uploadLiftKey) { value compareDigest }
   lineItems(first: 50) {
     nodes {
       id
@@ -165,12 +165,20 @@ export async function shopifyGraphql<T>(domain: string, query: string, variables
   return response.json() as Promise<T>;
 }
 
-export async function setShopifyOrderMetafield(orderId: string, value: string) {
+type ShopifyOrderMetafield = { value: string; compareDigest: string };
+
+export async function setShopifyOrderMetafield(
+  orderId: string,
+  value: string,
+  current?: ShopifyOrderMetafield | null,
+) {
+  if (current?.value === value) return true;
   const domain = shopDomain();
   if (!domain || !orderId) return false;
-  const result = await shopifyGraphql<{ data?: { metafieldsSet?: { userErrors?: { message?: string }[] } } }>(domain, `
+  const result = await shopifyGraphql<{ data?: { metafieldsSet?: { metafields?: { id: string }[]; userErrors?: { message?: string }[] } } }>(domain, `
     mutation SaveDeferredCustomisation($metafields: [MetafieldsSetInput!]!) {
       metafieldsSet(metafields: $metafields) {
+        metafields { id }
         userErrors { message }
       }
     }
@@ -181,9 +189,17 @@ export async function setShopifyOrderMetafield(orderId: string, value: string) {
       key: UPLOAD_LIFT_KEY,
       type: "multi_line_text_field",
       value,
+      ...(current === undefined ? {} : { compareDigest: current?.compareDigest ?? null }),
     }],
   });
-  return !(result?.data?.metafieldsSet?.userErrors?.length);
+  return Boolean(result?.data?.metafieldsSet?.metafields?.length && !result.data.metafieldsSet.userErrors?.length);
+}
+
+export function shopifyOrderMetafieldSnapshot(order: Record<string, unknown>): ShopifyOrderMetafield | null | undefined {
+  if (order.uploadLiftFormData === null) return null;
+  const metafield = objectValue(order.uploadLiftFormData);
+  if (typeof metafield.value !== "string" || typeof metafield.compareDigest !== "string") return undefined;
+  return { value: metafield.value, compareDigest: metafield.compareDigest };
 }
 
 export function flowCertificateCode(orderNumber: string) {
@@ -314,9 +330,10 @@ export type CertificateMetaobjectMatch = {
 };
 
 type CertificateMetaobjectsQuery = {
+  errors?: ShopifyGraphqlError[];
   data?: {
     metaobjects?: {
-      nodes?: Array<{ id?: string; handle?: string; fields?: Array<{ key?: string; value?: string }> }>;
+      nodes?: Array<{ id?: string; handle?: string; orderNumber?: { value?: string } | null; code?: { value?: string } | null }>;
       pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
     } | null;
   };
@@ -329,6 +346,20 @@ function certificateHandle(code: string) {
 }
 
 type CertificateDefinitionField = { key?: string; name?: string };
+type ShopifyGraphqlError = { message?: string; extensions?: { code?: string } };
+
+function certificateRequestError(operation: string, errors?: ShopifyGraphqlError[]) {
+  const codes = [...new Set((errors ?? []).flatMap(error => {
+    const code = error.extensions?.code;
+    return code && /^[A-Z0-9_]{1,40}$/.test(code) ? [code] : [];
+  }))];
+  return new Error(codes.length ? `Shopify certificate ${operation} failed (${codes.join(", ")}).` : `Shopify certificate ${operation} returned no result.`);
+}
+
+const certificateDefinitions = new Map<string, {
+  expiresAt: number;
+  fields: Promise<CertificateDefinitionField[] | undefined>;
+}>();
 
 /**
  * Shopify keeps a field's API key even if its display label is later edited.
@@ -363,7 +394,7 @@ function certificateFields(input: CertificateMetaobjectInput, definitionFields?:
   });
 }
 
-async function certificateFieldsForLiveDefinition(domain: string, input: CertificateMetaobjectInput) {
+async function fetchCertificateDefinitionFields(domain: string) {
   const result = await shopifyGraphql<{
     data?: { metaobjectDefinitionByType?: { fieldDefinitions?: CertificateDefinitionField[] } | null };
   }>(domain, `
@@ -373,8 +404,24 @@ async function certificateFieldsForLiveDefinition(domain: string, input: Certifi
       }
     }
   `, { type: certificateMetaobjectType });
-  const definitionFields = result?.data?.metaobjectDefinitionByType?.fieldDefinitions;
-  return certificateFields(input, definitionFields);
+  return result?.data?.metaobjectDefinitionByType?.fieldDefinitions;
+}
+
+async function certificateFieldsForLiveDefinition(domain: string, input: CertificateMetaobjectInput) {
+  let cached = certificateDefinitions.get(domain);
+  if (!cached || cached.expiresAt <= Date.now()) {
+    const fields = fetchCertificateDefinitionFields(domain);
+    cached = { fields, expiresAt: Date.now() + 10 * 60_000 };
+    certificateDefinitions.set(domain, cached);
+  }
+  try {
+    const fields = await cached.fields;
+    if (!fields?.length && certificateDefinitions.get(domain) === cached) certificateDefinitions.delete(domain);
+    return certificateFields(input, fields);
+  } catch (error) {
+    if (certificateDefinitions.get(domain) === cached) certificateDefinitions.delete(domain);
+    throw error;
+  }
 }
 
 async function certificateHandleExists(domain: string, handle: string) {
@@ -397,7 +444,7 @@ export async function createCertificateMetaobject(input: Omit<CertificateMetaobj
     const code = input.code;
     const handle = certificateHandle(code);
     const fields = (await certificateFieldsForLiveDefinition(domain, { ...input, code })).filter(field => field.value !== "");
-    const result = await shopifyGraphql<{ data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
+    const result = await shopifyGraphql<{ errors?: ShopifyGraphqlError[]; data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
       mutation CreateCertificateMetaobject($handle: MetaobjectHandleInput!, $metaobject: MetaobjectUpsertInput!) {
         metaobjectUpsert(handle: $handle, metaobject: $metaobject) {
           metaobject { id handle }
@@ -410,14 +457,14 @@ export async function createCertificateMetaobject(input: Omit<CertificateMetaobj
       throw new Error(payload.userErrors.map((error) => error.message).filter(Boolean).join(" ") || "Shopify rejected the certificate metaobject.");
     }
     if (payload?.metaobject?.id) return { code, id: payload.metaobject.id, handle: payload.metaobject.handle || handle };
-    throw new Error("Could not create the certificate metaobject.");
+    throw certificateRequestError("creation", result?.errors);
   }
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const code = `${prefix}${randomInt(1_000_000, 10_000_000)}`;
     const handle = certificateHandle(code);
     if (await certificateHandleExists(domain, handle)) continue;
     const fields = (await certificateFieldsForLiveDefinition(domain, { ...input, code })).filter(field => field.value !== "");
-    const result = await shopifyGraphql<{ data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
+    const result = await shopifyGraphql<{ errors?: ShopifyGraphqlError[]; data?: { metaobjectUpsert?: { metaobject?: { id?: string; handle?: string }; userErrors?: { message?: string }[] } } }>(domain, `
       mutation CreateCertificateMetaobject($handle: MetaobjectHandleInput!, $metaobject: MetaobjectUpsertInput!) {
         metaobjectUpsert(handle: $handle, metaobject: $metaobject) {
           metaobject { id handle }
@@ -428,6 +475,7 @@ export async function createCertificateMetaobject(input: Omit<CertificateMetaobj
     const payload = result?.data?.metaobjectUpsert;
     if (payload?.userErrors?.length) throw new Error(payload.userErrors.map((error) => error.message).filter(Boolean).join(" ") || "Shopify rejected the certificate metaobject.");
     if (payload?.metaobject?.id) return { code, id: payload.metaobject.id, handle: payload.metaobject.handle || handle };
+    throw certificateRequestError("creation", result?.errors);
   }
   throw new Error("Could not generate a unique certificate code.");
 }
@@ -462,21 +510,30 @@ export async function certificateMetaobjectForOrder(orderNumber: string) {
   const expectedOrderNumber = cleanShopifyOrderNumber(orderNumber);
   if (!domain || !expectedOrderNumber) return null;
 
+  const indexedQuery = `fields.order_number:"#${expectedOrderNumber}" OR fields.order_number:"${expectedOrderNumber}"`;
+  let query: string | null = indexedQuery;
   let after: string | null = null;
   for (let page = 0; page < 10; page += 1) {
     const result: CertificateMetaobjectsQuery | null = await shopifyGraphql<CertificateMetaobjectsQuery>(domain, `
-      query CertificateMetaobjectsForOrder($type: String!, $after: String) {
-        metaobjects(type: $type, first: 250, after: $after) {
-          nodes { id handle fields { key value } }
+      query CertificateMetaobjectsForOrder($type: String!, $after: String, $query: String, $first: Int!) {
+        metaobjects(type: $type, first: $first, after: $after, query: $query) {
+          nodes { id handle orderNumber: field(key: "order_number") { value } code: field(key: "code") { value } }
           pageInfo { hasNextPage endCursor }
         }
       }
-    `, { type: certificateMetaobjectType, after });
+    `, { type: certificateMetaobjectType, after, query, first: query ? 20 : 250 });
+    if (query && result?.errors?.some(error => /not admin filterable/i.test(error.message || ""))) {
+      // Some stores still use the legacy definition without an order index.
+      query = null;
+      after = null;
+      page = -1;
+      continue;
+    }
     const metaobjects: CertificateMetaobjectsPage | null = result?.data?.metaobjects ?? null;
+    if (!metaobjects) throw certificateRequestError("lookup", result?.errors);
     for (const entry of metaobjects?.nodes ?? []) {
-      const fields = new Map((entry.fields ?? []).map((field) => [field.key || "", field.value || ""]));
-      if (cleanShopifyOrderNumber(fields.get("order_number") || "") !== expectedOrderNumber) continue;
-      const code = fields.get("code") || "";
+      if (cleanShopifyOrderNumber(entry.orderNumber?.value || "") !== expectedOrderNumber) continue;
+      const code = entry.code?.value || "";
       if (entry.id && entry.handle && code) return { id: entry.id, handle: entry.handle, code } satisfies CertificateMetaobjectMatch;
     }
     if (!metaobjects?.pageInfo?.hasNextPage || !metaobjects.pageInfo.endCursor) break;
