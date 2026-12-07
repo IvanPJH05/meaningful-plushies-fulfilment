@@ -2,10 +2,25 @@ import {beforeEach,expect,it,vi} from 'vitest';
 const mocks=vi.hoisted(()=>({graphql:vi.fn()}));
 vi.mock('../lib/shopify-orders',()=>({shopDomain:()=> 'test.myshopify.com',shopifyGraphql:mocks.graphql}));
 import {provisionVipNativeDiscounts} from '../lib/creator-vip-native-discounts';
-import {vipCharmProducts,vipProductHandle,vipProductCollection,vipProgramUrl} from '../lib/creator-vip-products';
+import {vipCharmProducts,vipProductHandle,vipProductCollection,vipProgramUrl,canSelectVipProduct} from '../lib/creator-vip-products';
 import {renderCharmCreatorPage} from '../lib/creator-charm-page';
 
 beforeEach(()=>vi.resetAllMocks());
+it('only permits switching speaker length within the reserved Billy family',()=>{
+ expect(canSelectVipProduct('build-your-meaningful-plushie-wa-b-20s','build-your-meaningful-plushie-wa-b-5s','classics')).toBe(true);
+ expect(canSelectVipProduct('hunnie-wa-order','build-your-meaningful-plushie-wa-b-5s','classics')).toBe(false);
+ expect(canSelectVipProduct(vipCharmProducts.penny[5],vipCharmProducts.benny[20],'plush_charms_v1')).toBe(false);
+});
+it('retargets the same unused code to the new speaker price and variant while retaining shirt combinations',async()=>{
+ const handle='build-your-meaningful-plushie-wa-b-5s';
+ mocks.graphql.mockResolvedValueOnce({data:{productByIdentifier:{handle,variants:{nodes:[{id:'new-variant',price:'115.00'}]}}}})
+ .mockResolvedValueOnce({data:{discountCodeBasicCreate:{userErrors:[{message:'Code already exists'}]}}})
+ .mockResolvedValueOnce({data:{codeDiscountNodeByCode:{id:'same-discount',codeDiscount:{__typename:'DiscountCodeBasic',title:'VIP Creator Plushie - @creator - id',status:'ACTIVE',usageLimit:1,asyncUsageCount:0,combinesWith:{productDiscounts:true},customerGets:{items:{productVariants:{nodes:[{id:'old-variant'}]}}}}}}})
+ .mockResolvedValueOnce({data:{discountCodeBasicUpdate:{codeDiscountNode:{id:'same-discount'}}}})
+ .mockResolvedValueOnce({data:{discountCodeFreeShippingCreate:{codeDiscountNode:{id:'same-shipping'}}}});
+ expect(await provisionVipNativeDiscounts({id:'id',username:'creator',discount_code:'FREE-CREATOR'},handle)).toEqual({productId:'same-discount',shippingId:'same-shipping'});
+ expect(mocks.graphql.mock.calls[3][2]).toEqual({id:'same-discount',input:{customerGets:{items:{products:{productVariantsToAdd:['new-variant'],productVariantsToRemove:['old-variant']}},value:{discountAmount:{amount:'115.00',appliesOnEachItem:false}}}}});
+});
 it('separates the two invitation programmes and rejects other collections',()=>{
  expect(vipProductCollection(undefined)).toBe('classics');
  expect(vipProductCollection('ugc_all')).toBeNull();

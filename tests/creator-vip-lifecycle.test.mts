@@ -58,11 +58,39 @@ it('issues one username-based charm invitation without creating a two-code bundl
 });
 it('pairs the selected charm discount to the same sample ledger ID used by order matching',async()=>{
  const handle='p-10s-meaningful-plush-charm-copy';
- const read=query({data:invitation,error:null}),reserve=query({data:{...invitation,selected_product_handle:handle},error:null}),ledger=query({error:null}),save=query({error:null});
- mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(reserve).mockReturnValueOnce(ledger).mockReturnValueOnce(save)});
+ const read=query({data:invitation,error:null}),reserve=query({data:invitation,error:null}),ledger=query({error:null}),save=query({data:{id:invitation.id},error:null}),release=query({error:null});
+ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(reserve).mockReturnValueOnce(ledger).mockReturnValueOnce(save).mockReturnValueOnce(release)});
  const opened=await checkVipInvite(invitation.code,'plush_charms_v1');
  mocks.native.mockResolvedValue({productId:'shopify-product-discount',shippingId:'shopify-shipping-discount'});
  expect(await claimVipProduct({invite:invitation.code,claimToken:opened.claimToken,product:handle,productCollection:'plush_charms_v1'})).toEqual({discount:invitation.discount_code,shippingDiscount:'VIP-SHIP-QA'});
  expect(ledger.upsert).toHaveBeenCalledWith(expect.objectContaining({id:invitation.id,sample_code:invitation.discount_code,product_collection:'plush_charms_v1',shopify_discount_id:'shopify-product-discount'}),expect.anything());
- expect(save.update).toHaveBeenCalledWith({sample_id:invitation.id,shipping_discount_id:'shopify-shipping-discount'});
+ expect(save.update).toHaveBeenCalledWith({sample_id:invitation.id,shipping_discount_id:'shopify-shipping-discount',selected_product_handle:handle});
+ expect(release.update).toHaveBeenCalledWith({claim_lease_token:null,claim_lease_until:null});
+});
+
+it('changes a reserved Billy speaker without changing its invitation, sample or shipping code',async()=>{
+ const billy={...invitation,product_collection:'classics',discount_code:'FREE-CREATOR',selected_product_handle:'build-your-meaningful-plushie-wa-b-20s',sample_id:'id',shipping_discount_id:'shipping'};
+ const read=query({data:billy,error:null}),lease=query({data:billy,error:null}),ledger=query({error:null}),save=query({data:{id:'id'},error:null}),release=query({error:null});
+ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(lease).mockReturnValueOnce(ledger).mockReturnValueOnce(save).mockReturnValueOnce(release)});
+ const opened=await checkVipInvite(billy.code);
+ mocks.native.mockResolvedValue({productId:'same-discount-id',shippingId:'shipping'});
+ expect(await claimVipProduct({invite:billy.code,claimToken:opened.claimToken,product:'build-your-meaningful-plushie-wa-b-5s'})).toEqual({discount:'FREE-CREATOR',shippingDiscount:'VIP-SHIP-QA'});
+ expect(save.update).toHaveBeenCalledWith({sample_id:'id',shipping_discount_id:'shipping',selected_product_handle:'build-your-meaningful-plushie-wa-b-5s'});
+ expect(ledger.upsert.mock.calls[0][0]).toMatchObject({id:'id',sample_code:'FREE-CREATOR',shopify_discount_id:'same-discount-id'});
+});
+
+it('does not race another speaker claim while its reservation is held',async()=>{
+ const read=query({data:invitation,error:null}),busy=query({data:null,error:null});
+ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(busy)});
+ const opened=await checkVipInvite(invitation.code,'plush_charms_v1');
+ expect(await claimVipProduct({invite:invitation.code,claimToken:opened.claimToken,product:'p-10s-meaningful-plush-charm-copy',productCollection:'plush_charms_v1'})).toEqual({error:'claim_in_progress'});
+ expect(mocks.native).not.toHaveBeenCalled();
+});
+
+it('releases the speaker reservation if Shopify cannot prepare the discount',async()=>{
+ const read=query({data:invitation,error:null}),release=query({error:null});
+ mocks.db.mockReturnValue({from:vi.fn().mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(read).mockReturnValueOnce(release)});
+ const opened=await checkVipInvite(invitation.code,'plush_charms_v1');mocks.native.mockRejectedValue(new Error('Shopify unavailable'));
+ await expect(claimVipProduct({invite:invitation.code,claimToken:opened.claimToken,product:'p-10s-meaningful-plush-charm-copy',productCollection:'plush_charms_v1'})).rejects.toThrow('Shopify unavailable');
+ expect(release.update).toHaveBeenCalledWith({claim_lease_token:null,claim_lease_until:null});
 });

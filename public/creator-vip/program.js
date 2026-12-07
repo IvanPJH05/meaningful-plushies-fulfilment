@@ -17,6 +17,48 @@ let verifiedInvite = "";
 let registration;
 let savedShirt;
 let claiming = false;
+let pageScroll;
+let editorScroll;
+
+function lockPageScroll() {
+  if (pageScroll) return;
+  const body = document.body;
+  const properties = ["position", "top", "left", "width", "overflow", "paddingRight"];
+  pageScroll = { x: window.scrollX, y: window.scrollY, styles: Object.fromEntries(properties.map(key => [key, body.style[key]])) };
+  const gutter = window.innerWidth - document.documentElement.clientWidth;
+  body.style.position = "fixed";
+  body.style.top = `-${pageScroll.y}px`;
+  body.style.left = `-${pageScroll.x}px`;
+  body.style.width = "100%";
+  body.style.overflow = "hidden";
+  if (gutter > 0) body.style.paddingRight = `${parseFloat(getComputedStyle(body).paddingRight) + gutter}px`;
+}
+
+function unlockPageScroll() {
+  if (!pageScroll) return;
+  const saved = pageScroll;
+  pageScroll = undefined;
+  Object.assign(document.body.style, saved.styles);
+  window.scrollTo({ left: saved.x, top: saved.y, behavior: "instant" });
+}
+
+function syncEditorScroll() {
+  const editing = Boolean(shirtEditor.shadowRoot?.querySelector("dialog[open]"));
+  if (editing && !editorScroll) {
+    editorScroll = { top: creatorApplication.scrollTop, overflow: creatorApplication.style.overflow };
+    creatorApplication.style.overflow = "hidden";
+  } else if (!editing && editorScroll) {
+    creatorApplication.style.overflow = editorScroll.overflow;
+    creatorApplication.scrollTop = editorScroll.top;
+    editorScroll = undefined;
+  }
+}
+
+customElements.whenDefined("meaningful-tee-customizer").then(() => {
+  if (!shirtEditor.shadowRoot) return;
+  new MutationObserver(syncEditorScroll).observe(shirtEditor.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+  syncEditorScroll();
+});
 
 function showClaimError(message = "") {
   claimStatus.textContent = message;
@@ -112,6 +154,7 @@ const signupErrors = {
   duplicate_creator: localized("That TikTok username or phone number is already registered.", "Nama pengguna TikTok atau nombor telefon itu telah didaftarkan."),
   invalid_details: localized("Check your details and tick the marketing consent box.", "Semak maklumat anda dan tandakan kotak kebenaran pemasaran."),
   unavailable: localized("Could not complete this step. Please try again.", "Langkah ini tidak dapat diselesaikan. Sila cuba lagi."),
+  claim_in_progress: localized("Your discount is being updated. Wait a moment, then choose your speaker again.", "Diskaun anda sedang dikemas kini. Tunggu sebentar, kemudian pilih pembesar suara sekali lagi."),
 };
 
 function showSignupError(form, message) {
@@ -142,6 +185,7 @@ async function submitSignupStep(form, path, data) {
 document.querySelector("#creator-customise").addEventListener("click", () => {
   signupSession?.abort();
   signupSession = new AbortController();
+  lockPageScroll();
   if (!creatorConfirmation.hidden) {
     creatorApplication.showModal();
     creatorApplication.scrollTop = 0;
@@ -168,6 +212,7 @@ creatorApplication.querySelectorAll("[data-close-creator-application]").forEach(
 });
 creatorApplication.addEventListener("close", () => {
   if (!creatorApplication.open) {
+    unlockPageScroll();
     signupSession?.abort();
     creatorVideo.pause();
   }
@@ -189,7 +234,7 @@ function showCreatorConfirmation(result) {
   creatorForm.hidden = true;
   creatorConfirmation.hidden = false;
   for (const radio of speakerStep.elements.duration) {
-    radio.disabled = Boolean(reservedDuration && radio.value !== reservedDuration);
+    radio.disabled = false;
     radio.checked = radio.value === reservedDuration;
   }
   showDesignStep();

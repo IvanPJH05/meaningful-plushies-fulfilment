@@ -97,3 +97,7 @@ dialog::backdrop{background:#183d4e55}
 .shirt-print-download{justify-self:start;color:#426879;font-weight:650;text-underline-offset:3px;padding:3px 0}
 .name-cap{font-size:12px;color:#425d69}
 .name-width-error{font-size:13px;color:#992f33}
+/* Keep image gestures within the editor instead of scrolling its parent dialog. */
+dialog{overscroll-behavior:contain}
+.shirt-plane,.crop-frame{touch-action:none;overscroll-behavior:none}
+.photo-viewport[data-zoomed=true]{touch-action:none;overscroll-behavior:none}

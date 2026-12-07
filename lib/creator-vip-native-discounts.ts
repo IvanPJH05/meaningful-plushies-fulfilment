@@ -14,7 +14,10 @@ const getDiscount = `query VipCreatorNativeDiscount($code: String!) {
     id
     codeDiscount {
       __typename
-      ... on DiscountCodeBasic { title status usageLimit combinesWith { productDiscounts } }
+      ... on DiscountCodeBasic {
+        title status usageLimit asyncUsageCount combinesWith { productDiscounts }
+        customerGets { items { ... on DiscountProducts { productVariants(first: 10) { nodes { id } } } } }
+      }
       ... on DiscountCodeFreeShipping { title status usageLimit }
     }
   }
@@ -27,6 +30,12 @@ const createProduct = `mutation VipCreatorProductDiscount($input: DiscountCodeBa
 }`;
 const createShipping = `mutation VipCreatorShippingDiscount($input: DiscountCodeFreeShippingInput!) {
   discountCodeFreeShippingCreate(freeShippingCodeDiscount: $input) {
+    codeDiscountNode { id }
+    userErrors { message }
+  }
+}`;
+const changeSpeaker = `mutation VipCreatorChangeSpeaker($id: ID!, $input: DiscountCodeBasicInput!) {
+  discountCodeBasicUpdate(id: $id, basicCodeDiscount: $input) {
     codeDiscountNode { id }
     userErrors { message }
   }
@@ -48,13 +57,37 @@ async function ensureDiscount<T extends { code: string; title: string }>(domain:
   const lookup = await shopifyGraphql<{
     data?: { codeDiscountNodeByCode?: {
       id: string;
-      codeDiscount: { __typename: string; title: string; status: string; usageLimit: number };
+      codeDiscount: {
+        __typename: string; title: string; status: string; usageLimit: number; asyncUsageCount?: number;
+        customerGets?: { items: { productVariants?: { nodes: { id: string }[] } } };
+      };
     } };
   }>(domain, getDiscount, { code: input.code });
   const record = lookup?.data?.codeDiscountNodeByCode;
   const expectedType = kind === "product" ? "DiscountCodeBasic" : "DiscountCodeFreeShipping";
   if (record?.codeDiscount.__typename === expectedType && record.codeDiscount.title === input.title &&
-      record.codeDiscount.status === "ACTIVE" && record.codeDiscount.usageLimit === 1) return record.id;
+      record.codeDiscount.status === "ACTIVE" && record.codeDiscount.usageLimit === 1) {
+    if (kind === "product") {
+      if ((record.codeDiscount.asyncUsageCount ?? 0) > 0) throw new Error("The creator discount has already been redeemed.");
+      const productInput = input as T & { customerGets: { items: { products: { productVariantsToAdd: string[] } }; value: unknown } };
+      const existing = record.codeDiscount.customerGets?.items.productVariants?.nodes;
+      if (!existing || existing.length !== 1) throw new Error("The creator discount's product could not be verified.");
+      const expected = productInput.customerGets.items.products.productVariantsToAdd;
+      const updated = await shopifyGraphql<{
+        data?: { discountCodeBasicUpdate?: MutationResult }; errors?: { message: string }[];
+      }>(domain, changeSpeaker, { id: record.id, input: {
+        customerGets: {
+          ...productInput.customerGets,
+          items: { products: { productVariantsToAdd: expected, productVariantsToRemove: existing.map(item => item.id).filter(id => !expected.includes(id)) } },
+        },
+      } });
+      const changed = updated?.data?.discountCodeBasicUpdate;
+      if (!changed?.codeDiscountNode?.id || changed.userErrors?.length || updated?.errors?.length) {
+        throw new Error(changed?.userErrors?.[0]?.message ?? updated?.errors?.[0]?.message ?? "The selected speaker discount could not be updated.");
+      }
+    }
+    return record.id;
+  }
   const reason = created?.userErrors?.[0]?.message ?? result?.errors?.[0]?.message ?? "Shopify did not confirm the discount.";
   throw new Error(reason);
 }

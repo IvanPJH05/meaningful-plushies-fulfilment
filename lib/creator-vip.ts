@@ -1,9 +1,9 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { provisionVipNativeDiscounts, vipProductHandle, vipShippingCode } from "./creator-vip-native-discounts";
 import { createCreatorSampleDiscountCode } from "./manual-orders";
 import { mobileServiceClient } from "./mobile-api";
 import { syncVipRedemptions } from "./creator-vip-redemption";
-import { vipProductCollection, type VipProductCollection } from "./creator-vip-products";
+import { canSelectVipProduct, vipProductCollection, type VipProductCollection } from "./creator-vip-products";
 
 const inviteFields = "id,code,username,product_collection,discount_code,sample_id,activated_at,registered_at,name,phone,consent_version,created_at,discount_mode,selected_product_handle,shipping_discount_id,redeemed_at";
 const usableInvite = "sample_id.not.is.null,and(discount_mode.eq.native,activated_at.not.is.null,shipping_discount_id.is.null)";
@@ -187,27 +187,34 @@ export async function claimVipProduct(input: { invite?: unknown; claimToken?: un
   if (!previous || previous.product_collection !== collection) return { error: "invalid_invite" };
   const [current] = await syncVipRedemptions([previous]);
   if (current.redeemed_at) return { error: "used_invite" };
-  const { data: reserved, error: reserveError } = await db.from("creator_vip_invites")
-    .update({ selected_product_handle: product }).eq("code", code).eq("discount_mode", "native")
-    .not("registered_at", "is", null).is("redeemed_at", null).is("selected_product_handle", null).or(usableInvite)
+  const lease = randomUUID();
+  const { data: invite, error: reserveError } = await db.from("creator_vip_invites")
+    .update({ claim_lease_token: lease, claim_lease_until: new Date(Date.now() + 180_000).toISOString() })
+    .eq("id", current.id).eq("discount_mode", "native").is("redeemed_at", null)
+    .or(`claim_lease_until.is.null,claim_lease_until.lt.${new Date().toISOString()}`)
     .select(inviteFields).maybeSingle();
   if (reserveError) throw reserveError;
-  let invite = reserved;
-  if (!invite) {
-    const { data, error } = await db.from("creator_vip_invites")
-      .select(inviteFields).eq("code", code).eq("discount_mode", "native").not("registered_at", "is", null).maybeSingle();
-    if (error) throw error;
-    invite = data;
-  }
-  if (!invite || !isVipInviteReady(invite)) return { error: "invalid_invite" };
-  if (invite.selected_product_handle !== product) return { error: "product_already_selected" };
-
-  if (!invite.shipping_discount_id || !invite.sample_id) {
-    const discounts = await provisionVipNativeDiscounts(invite, product);
-    await saveVipLedgerSample(invite, discounts.productId);
+  if (!invite) return { error: "claim_in_progress" };
+  try {
+    if (!isVipInviteReady(invite)) return { error: "invalid_invite" };
+    const [checked] = await syncVipRedemptions([invite]);
+    if (checked.redeemed_at) return { error: "used_invite" };
+    if (!canSelectVipProduct(invite.selected_product_handle, product, collection)) return { error: "product_already_selected" };
+    // Reconcile Billy on every claim, including a retry after a partial Shopify/database failure.
+    const billy = collection === "classics" && /^build-your-meaningful-plushie-wa-b-(5|10|20)s$/.test(product);
+    if (billy || invite.selected_product_handle !== product || !invite.shipping_discount_id || !invite.sample_id) {
+      const discounts = await provisionVipNativeDiscounts(invite, product);
+      await saveVipLedgerSample(invite, discounts.productId);
+      const { data: saved, error } = await db.from("creator_vip_invites")
+        .update({ sample_id: invite.id, shipping_discount_id: discounts.shippingId, selected_product_handle: product })
+        .eq("id", invite.id).eq("claim_lease_token", lease).is("redeemed_at", null).select("id").maybeSingle();
+      if (error) throw error;
+      if (!saved) return { error: "used_invite" };
+    }
+    return { discount: invite.discount_code, shippingDiscount: vipShippingCode(invite.id) };
+  } finally {
     const { error } = await db.from("creator_vip_invites")
-      .update({ sample_id: invite.id, shipping_discount_id: discounts.shippingId }).eq("id", invite.id);
-    if (error) throw error;
+      .update({ claim_lease_token: null, claim_lease_until: null }).eq("id", invite.id).eq("claim_lease_token", lease);
+    if (error) console.error("VIP claim reservation could not be released", error);
   }
-  return { discount: invite.discount_code, shippingDiscount: vipShippingCode(invite.id) };
 }

@@ -26,6 +26,13 @@ export function vipProductHandle(value: unknown, collection: VipProductCollectio
   return typeof value === "string" && products[collection].has(value) ? value : "";
 }
 
+export function canSelectVipProduct(previous: string | null, next: string, collection: VipProductCollection) {
+  if (!vipProductHandle(next, collection)) return false;
+  if (!previous || previous === next) return true;
+  const billy = /^build-your-meaningful-plushie-wa-b-(5|10|20)s$/;
+  return collection === "classics" && billy.test(previous) && billy.test(next);
+}
+
 export function vipProgramUrl(collection: VipProductCollection = "classics") {
   return `https://meaningfulplushies.com/apps/closer/${collection === "plush_charms_v1" ? "charm-creators" : "creators"}`;
 }
