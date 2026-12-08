@@ -4,6 +4,12 @@
   const billyVariants = { 5: 42535942094919, 10: 42535929217095, 20: 42535982628935 };
   const billyShirtVariant = 50099395887175;
 
+  function sameTextProperty(saved, expected) {
+    // Multipart form uploads and Shopify use CRLF for line breaks. The editor
+    // uses LF; compare equivalent text without ignoring any other changes.
+    return typeof saved === "string" && saved.replace(/\r\n?/g, "\n") === expected.replace(/\r\n?/g, "\n");
+  }
+
   function creatorShirtStorage(mode, action) {
     return new Promise((resolve, reject) => {
       const open = root.indexedDB.open("mp-creator-shirt", 1);
@@ -119,7 +125,7 @@
     const existing = (cart.items || []).find((line) => String(line.variant_id || line.id) === String(item.id)
       && line.properties?.customisation_session_id === item.properties.customisation_session_id);
     if (existing) {
-      if (existing.quantity !== item.quantity || !Object.entries(item.properties).every(([key, value]) => existing.properties?.[key] === value)) {
+      if (existing.quantity !== item.quantity || !Object.entries(item.properties).every(([key, value]) => sameTextProperty(existing.properties?.[key], value))) {
         throw new Error("This customisation is already in your cart with different details. Please remove that cart item before adding the updated version.");
       }
       return existing; // A retry after a lost response must not add a second item.
@@ -127,7 +133,7 @@
     const result = await read("cart/add.js", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ items: [item] }) });
     const saved = (result.items || [result]).find((line) => String(line.variant_id || line.id) === String(item.id)
       && line.properties?.customisation_session_id === item.properties.customisation_session_id);
-    if (!saved || !Object.entries(item.properties).every(([key, value]) => saved.properties?.[key] === value)) {
+    if (!saved || !Object.entries(item.properties).every(([key, value]) => sameTextProperty(saved.properties?.[key], value))) {
       throw new Error("Shopify did not retain your customisation. Checkout has been stopped; please try again.");
     }
     return saved;
@@ -185,7 +191,7 @@
       const line = lines[index];
       return line?.quantity === item.quantity && Object.entries(item.properties).every(([key, value]) => {
         const saved = line.properties?.[key];
-        if (typeof value === "string") return saved === value;
+        if (typeof value === "string") return sameTextProperty(saved, value);
         try {
           const url = new URL(saved);
           return url.protocol === "https:" && url.pathname.includes("/uploads/");
@@ -242,7 +248,7 @@
     if (items) verifyShirtLines(findShirtLines(cart, items), items);
     const lines = (cart.items || []).filter(line => String(line.variant_id || line.id) === String(item.id));
     const persisted = lines.find(line => line.properties?.customisation_session_id === item.properties.customisation_session_id);
-    if (!persisted || persisted.quantity !== item.quantity || !Object.entries(item.properties).every(([key, value]) => persisted.properties?.[key] === value)
+    if (!persisted || persisted.quantity !== item.quantity || !Object.entries(item.properties).every(([key, value]) => sameTextProperty(persisted.properties?.[key], value))
       || cart.attributes?.mp_customisation_session_id !== item.properties.customisation_session_id) {
       throw new Error("Shopify did not retain your customisation reference. Checkout has been stopped; please try again.");
     }
