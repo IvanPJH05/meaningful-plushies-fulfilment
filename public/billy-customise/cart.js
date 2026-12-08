@@ -11,16 +11,53 @@
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
-        const tx = db.transaction("designs", mode);
-        const request = action(tx.objectStore("designs"));
-        tx.oncomplete = () => { db.close(); resolve(request.result); };
-        tx.onabort = () => { db.close(); reject(tx.error); };
+        try {
+          const tx = db.transaction("designs", mode);
+          tx.onabort = () => { db.close(); reject(tx.error || new Error("Your shirt could not be saved on this browser. Please try again.")); };
+          const request = action(tx.objectStore("designs"));
+          tx.oncomplete = () => { db.close(); resolve(request.result); };
+        } catch (error) {
+          db.close();
+          reject(error);
+        }
       };
     });
   }
 
-  function saveCreatorShirt(id, data) {
-    return creatorShirtStorage("readwrite", store => store.put(data, id));
+  async function storeBinary(blob) {
+    if (!blob) return blob;
+    // iOS in-app browsers can reject Blob/File values in IndexedDB. Store only
+    // their original bytes and metadata, then recreate in-memory files on read.
+    return {
+      bytes: await blob.arrayBuffer(), type: blob.type,
+      ...(typeof blob.name === "string" ? { name: blob.name, lastModified: blob.lastModified } : {}),
+    };
+  }
+
+  function restoreBinary(stored) {
+    if (!stored) return stored;
+    if (!(stored.bytes instanceof ArrayBuffer)) throw new Error("Your saved shirt file could not be read. Return to the creator popup and save the shirt again.");
+    return typeof stored.name === "string"
+      ? new root.File([stored.bytes], stored.name, { type: stored.type, lastModified: stored.lastModified })
+      : new root.Blob([stored.bytes], { type: stored.type });
+  }
+
+  async function saveCreatorShirt(id, data) {
+    const [photo, printFile] = await Promise.all([storeBinary(data.draft?.front?.png), storeBinary(data.printFile)]);
+    const stored = {
+      ...data, storageVersion: 2, printFile,
+      draft: { ...data.draft, front: data.draft.front ? { ...data.draft.front, png: photo } : data.draft.front },
+    };
+    return creatorShirtStorage("readwrite", store => store.put(stored, id));
+  }
+
+  async function loadCreatorShirt(id) {
+    const stored = await creatorShirtStorage("readonly", store => store.get(id));
+    if (!stored || stored.storageVersion !== 2) return stored; // Existing working browser records remain readable.
+    return {
+      ...stored, printFile: restoreBinary(stored.printFile),
+      draft: { ...stored.draft, front: stored.draft.front ? { ...stored.draft.front, png: restoreBinary(stored.draft.front.png) } : stored.draft.front },
+    };
   }
 
   async function applyCreatorDiscounts(discounts, fetcher, base, verify = false) {
@@ -222,7 +259,7 @@
     const creatorShirt = new URLSearchParams(root.location.search).get("mp_creator_shirt");
     if (creatorShirt !== null) {
       const duration = root.location.pathname.match(/\/products\/build-your-meaningful-plushie-wa-b-(5|10|20)s\/?$/)?.[1];
-      const stored = await creatorShirtStorage("readonly", store => store.get(creatorShirt));
+      const stored = await loadCreatorShirt(creatorShirt);
       if (!duration || item.id !== billyVariants[duration] || stored?.duration !== duration ||
           stored.draft?.designId !== creatorShirt || !stored.printFile?.size || !stored.discounts?.some(code => /^VIP-SHIRT-/i.test(code))) {
         throw new Error("Your saved Billy shirt is unavailable for this product. Return to the creator popup and choose your speaker again.");
@@ -242,7 +279,7 @@
     const item = buildItem([...new FormData(form).entries()]);
     return ensureShirtItems(shirtLines(item, shirt), root.fetch.bind(root), root.Shopify?.routes?.root || "/");
   }
-  const api = { buildItem, ensureItem, ensureCheckoutReady, controls, controlForEvent, isCheckoutControl, add, addWithShirt, shirtValidationMessage, reportShirtValidity, saveCreatorShirt, applyCreatorDiscounts };
+  const api = { buildItem, ensureItem, ensureCheckoutReady, controls, controlForEvent, isCheckoutControl, add, addWithShirt, shirtValidationMessage, reportShirtValidity, saveCreatorShirt, loadCreatorShirt, applyCreatorDiscounts };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.MPCustomisationCart = api;
 })(typeof window !== "undefined" ? window : null);
