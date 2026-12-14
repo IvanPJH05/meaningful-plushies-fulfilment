@@ -5,7 +5,7 @@ import {batchSchedule,matchesProductionBarcode} from "@/lib/production-tracking"
 export const runtime="nodejs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function GET(request:Request){try{
- const {client}=await context(request);const url=new URL(request.url);const id=url.searchParams.get("batch");
+ const {client,actor}=await context(request);const url=new URL(request.url);const id=url.searchParams.get("batch");
  let scanOrder = url.searchParams.get("scanOrder");
  const barcode = url.searchParams.get("scanBarcode")?.trim();
  if (barcode && !scanOrder) {
@@ -87,6 +87,14 @@ export async function GET(request:Request){try{
  const {data:paired,error:pairError}=await client.from("nfc_cards").select("order_id").in("order_id",ids).eq("status","assigned");
  if(pairError)throw pairError;
  const pairedIds=new Set(paired?.map(card=>card.order_id));
+ if(items.some(i=>i.disposition==="active" && ["received","labels_printed"].includes(i.stage))) {
+  const {data,error}=await client.rpc("production_checklist",{p_actor:actor,p_batch:id,p_action:"read",p_expected:""});
+  if(error)throw new PairingError(error.message,409);
+  const active=items.filter(i=>i.disposition==="active");
+  if(active.length!==Object.keys(data.versions).length || active.some(i=>data.versions[i.id]!==i.version))
+    throw new PairingError("The batch changed. Refresh to load the latest orders.",409);
+  batch.checklist={current:data.current,saved:data.saved};
+ }
  return NextResponse.json({batch,items:(items||[]).map(i=>({...i,nfc_paired:pairedIds.has(i.order_id),order:orders?.find(o=>o.id===i.order_id)?.data||{}})),events:(events||[]).map(e=>({...e,actorName:(e.dashboard_accounts as unknown as {display_name:string})?.display_name}))},{headers});
  }catch(error){return failure(error);}}
 export async function POST(request:Request){try{
@@ -119,16 +127,21 @@ export async function POST(request:Request){try{
   if(body.pickupDate)batchSchedule(body.pickupDate);
   const {data,error}=await client.rpc("production_create_batch",{p_actor:actor,p_id:body.id,p_day:body.day,p_order_ids:body.orderIds,p_pickup:body.pickupDate||null});if(error)throw new PairingError(error.message,409);return NextResponse.json({id:data},{headers});
  }
- if(["pair_labels","labels_printed_all"].includes(body.action)){
- if(!uuid.test(body.batchId||""))throw new PairingError("Choose a batch.");
+ if(body.action==="checklist"){
+  if(!uuid.test(body.batchId||"") || !["voice","tags","packing","close"].includes(body.task) ||
+    typeof body.expected!=="string" || !/^[a-f0-9]{32}$/.test(body.expected))throw new PairingError("Refresh your batch checklist.");
+  const {error}=await client.rpc("production_checklist",{p_actor:actor,p_batch:body.batchId,p_action:body.task,p_expected:body.expected});
+  if(error)throw new PairingError(error.message,409);
+  return NextResponse.json({ok:true},{headers});
+ }
  if(body.action==="pair_labels"){
+ if(!uuid.test(body.batchId||""))throw new PairingError("Choose a batch.");
  if(!Array.isArray(body.labels)||!body.labels.length||body.labels.length>200||new Set(body.labels.map((l:{orderId:string})=>l.orderId)).size!==body.labels.length)throw new PairingError("Invalid label selection.");
  for(const label of body.labels){if(!label||typeof label.orderId!=="string"||typeof label.fileName!=="string"||!["jnt","tiktok"].includes(label.source)||!Number.isInteger(label.version))throw new PairingError("Invalid label.");const url=new URL(label.url);if(url.origin!==new URL(request.url).origin||!/^\/media-assets\/[a-f0-9]{64}\/original$/.test(url.pathname))throw new PairingError("Invalid label URL.");}
- }else if(!body.versions||typeof body.versions!=="object"||Array.isArray(body.versions)||Object.keys(body.versions).length>200||Object.values(body.versions).some(v=>!Number.isInteger(v)))throw new PairingError("Refresh this batch before printing.");
- const {error}=await client.rpc("production_prepare_labels",{p_actor:actor,p_batch:body.batchId,p_action:body.action==="pair_labels"?"labels":"printed",p_payload:body.action==="pair_labels"?{labels:body.labels}:{versions:body.versions}});if(error)throw new PairingError(error.message,409);return NextResponse.json({ok:true},{headers});
+
+ const {error}=await client.rpc("production_prepare_labels",{p_actor:actor,p_batch:body.batchId,p_action:"labels",p_payload:{labels:body.labels}});if(error)throw new PairingError(error.message,409);return NextResponse.json({ok:true},{headers});
  }
- if(body.action==="audio_complete"){if(!uuid.test(body.batchId||"")||!body.versions||typeof body.versions!=="object"||Array.isArray(body.versions)||Object.keys(body.versions).length>200||Object.values(body.versions).some(v=>!Number.isInteger(v)))throw new PairingError("Invalid batch versions.");const {error}=await client.rpc("production_audio_downloaded",{p_actor:actor,p_batch:body.batchId,p_versions:body.versions});if(error)throw new PairingError(error.message,409);return NextResponse.json({ok:true},{headers});}
- if(["collected","delivered","at_tailor"].includes(body.action))throw new PairingError("Use the batch audio ZIP to start Sewing. Packing completes production.");
+ if(["audio_complete","labels_printed_all","labels_printed","collected","delivered","at_tailor"].includes(body.action))throw new PairingError("Refresh the page and use Close batch on the batch checklist to start sewing.",409);
  if(!uuid.test(body.itemId||"")||!Number.isInteger(body.version))throw new PairingError("Select a production item.");
  if(body.action==="delivered"&&session.role!=="admin")throw new PairingError("Delivery confirmation is admin only until courier updates are connected.",403);
  let details=null,code=null,orderUpdated=null;

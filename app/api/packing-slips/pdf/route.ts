@@ -210,7 +210,7 @@ export async function POST(request: Request) {
       }
       if (mode === "packing") continue;
       const labelUrl = value(order.shippingLabelUrl);
-      if (!order.isCod && labelUrl) {
+      if (labelUrl) {
         const source = await PDFDocument.load(await labelBytes(labelUrl, origin));
         const pages = await output.copyPages(source, source.getPageIndices());
         pages.forEach((page) => output.addPage(page));

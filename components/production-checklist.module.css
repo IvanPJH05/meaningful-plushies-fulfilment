@@ -1,0 +1,41 @@
+.checklist, .orders { min-width: 0; }
+.heading, .row, .footer, .buttons, .orders article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.heading h2, .orders h2 { margin: 0 0 6px; }
+.heading span, .row small, .footer span { font-size: 14px; color: #50627a; line-height: 1.5; }
+.progress { display: block; width: 100%; height: 7px; margin: 18px 0 8px; accent-color: #13805b; border: 0; }
+.progress::-webkit-progress-bar { background: #e9eff5; border-radius: 6px; }
+.progress::-webkit-progress-value { background: #13805b; border-radius: 6px; }
+.row { padding: 17px 0; border-bottom: 1px solid #e4eaf1; }
+.row label { display: flex; align-items: center; gap: 14px; flex: 1 1 290px; }
+.row label:has(input:enabled) { cursor: pointer; }
+.row label:has(input:enabled) small { color: #135dc8; font-weight: 600; }
+.row input[type=checkbox] { margin: 0; width: 21px; height: 21px; flex: none; accent-color: #0e805b; }
+.row input:checked:disabled { appearance: none; background: #13805b; border: 1px solid #13805b; border-radius: 5px; color: white; opacity: 1; }
+.row input:checked:disabled::after { content: "✓"; display: grid; place-items: center; font-size: 15px; line-height: 19px; }
+.row strong, .row small { display: block; }
+.row small { margin-top: 3px; }
+.buttons { justify-content: flex-start; gap: 8px; }
+.footer { padding-top: 20px; }
+.footer span { flex: 1 1 270px; }
+.dragging { background: #eff6ff; outline: 2px dashed #1769e0; }
+.error { color: #a62a26; overflow-wrap: anywhere; }
+.orders article { padding: 14px 0; border-bottom: 1px solid #ebeff5; font-size: 14px; }
+.orders article > div { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.paired { color: #117957; }
+.missing { color: #95520b; }
+.orders details { min-width: 185px; }
+.orders summary { cursor: pointer; }
+.orders details[open] { width: 100%; }
+.orders label { display: block; margin: 12px 0; }
+.orders input { padding: 8px; border: 1px solid #cad7e2; border-radius: 6px; max-width: 100%; }
+@media(max-width:680px) {
+  .row label, .row > button, .footer button, .buttons { width: 100%; }
+  .buttons button { flex: 1; }
+  .orders details { width: 100%; }
+}

@@ -1,6 +1,6 @@
 import { useLanguage } from "./dashboard-language";
 
-const steps = ["Pair awaiting customisation orders", "Approve manual orders", "Choose New Orders", "Upload shipping labels", "Packing slips + shipping labels", "Download ZIP"];
+const steps = ["Pair awaiting customisation orders", "Approve manual orders", "Choose New Orders", "Batch checklist"];
 
 export function DailyProductionProgress({ step }: { step: number }) {
   const { t } = useLanguage();

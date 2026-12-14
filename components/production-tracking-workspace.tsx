@@ -16,7 +16,7 @@ function batchIsOpen(items: Pick<ProductionItem,"stage"|"disposition">[]) {
  return items.some(item=>(!item.disposition||item.disposition==="active")&&["received","labels_printed","audio_ready","stuffed"].includes(item.stage));
 }
 type Event={actorName?:string;id:number;item_id:string;stage:keyof typeof stageLabels;kind:string;note:string;created_at:string};
-export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,onPrintSpeakerTags,onOpenOrder,screen,onScreenChange,assistant=false,onCycleComplete,reviewPreparedOrders=false,draftId}:{onOpenScanner:()=>void;assistant?:boolean;onCycleComplete?:()=>void;reviewPreparedOrders?:boolean;draftId?:string;screen:"today"|"manage";onScreenChange:(screen:"today"|"manage")=>void;token:string;admin:boolean;onPrint:(orders:Order[])=>Promise<unknown>;onPrintSpeakerTags:(orders:Order[])=>Promise<void>;onOpenOrder:(order:Order)=>Promise<void>}){
+export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,onPrintSpeakerTags,onOpenOrder,screen,onScreenChange,assistant=false,onCycleComplete,reviewPreparedOrders=false,draftId}:{onOpenScanner:()=>void;assistant?:boolean;onCycleComplete?:()=>void;reviewPreparedOrders?:boolean;draftId?:string;screen:"today"|"manage";onScreenChange:(screen:"today"|"manage")=>void;token:string;admin:boolean;onPrint:(orders:Order[])=>Promise<unknown>;onPrintSpeakerTags:(orders:Order[])=>Promise<boolean>;onOpenOrder:(order:Order)=>Promise<void>}){
  const [,tick]=useState(0);useEffect(()=>{const timer=setInterval(()=>tick(value=>value+1),30000);return()=>clearInterval(timer);},[]);
  const setScreen=onScreenChange;const [taskMode,setTaskMode]=useState(false),[overview,setOverview]=useState(assistant&&!reviewPreparedOrders);
  const [batches,setBatches]=useState<Batch[]>([]),[batch,setBatch]=useState<ProductionBatch|null>(null),[items,setItems]=useState<ProductionItem[]>([]),[events,setEvents]=useState<Event[]>([]),[current,setCurrent]=useState("");
@@ -30,31 +30,33 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
  const packingOrders=items.filter(item=>(!item.disposition||item.disposition==="active")&&item.order).map(item=>({...item.order,id:item.order_id} as Order));
  async function request(path="",body?:object){const r=await fetch(`/api/production-tracking${path}`,{method:body?"POST":"GET",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},cache:"no-store",body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||"Could not load production.");return d;}
  async function list(){const rows=(await request()).batches as Batch[];setBatches(rows);return rows;}
- async function load(id:string){const d=await request(`?batch=${id}`);setBatch(d.batch);setItems(d.items);setEvents(d.events);return d.items as ProductionItem[];}
+ const loadSequence=useRef(0);
+ async function load(id:string){const sequence=++loadSequence.current;const d=await request(`?batch=${id}`);if(sequence!==loadSequence.current)return d.items as ProductionItem[];setBatch(d.batch);setItems(d.items);setEvents(d.events);return d.items as ProductionItem[];}
  async function run(work:()=>Promise<unknown>){if(lock.current)return;lock.current=true;setBusy(true);setError("");try{await work();}catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}}
  useEffect(()=>{void run(async()=>{if(reviewPreparedOrders)await loadNewOrderReview();else await list();});/* staff auth is supplied by dashboard */},[token,reviewPreparedOrders]); // eslint-disable-line react-hooks/exhaustive-deps
  async function candidatesForDay(){await run(async()=>{const d=await request(`?candidates=1&day=${day}`);setCandidates(d.orders);setChosen(d.orders.filter((o:Order&{productionCarryover?:string})=>o.productionCarryover).map((o:Order)=>o.id));setReview(true);requestId.current=crypto.randomUUID();});}
- async function create(){await run(async()=>{const d=await request("",{action:"create",id:requestId.current,day,pickupDate:assistant?batchSchedule(day).pickupDate:pickup,orderIds:chosen});await list();await load(d.id);setReview(false);setNotice("Orders confirmed. Prepare their shipping labels below.");});}
+ async function create(){await run(async()=>{const d=await request("",{action:"create",id:requestId.current,day,pickupDate:assistant?batchSchedule(day).pickupDate:pickup,orderIds:chosen});await list();await load(d.id);setReview(false);setNotice("Orders confirmed.");});}
  async function step(action:string){if(!selected)return;await run(async()=>{await request("",{action,itemId:selected.id,version:selected.version,cardCode:card,orderBarcode:scan,note});await load(selected.batch_id);await list();setCard("");setNote("");setNotice(action==="packed"?"Certificate linked and packing confirmed.":"Progress saved.");});}
  function scanned(e:FormEvent){e.preventDefault();const matches=items.filter(i=>matchesProductionBarcode({id:i.order_id,orderNumber:i.order?.orderNumber},scan));if(matches.length===1){setCurrent(matches[0].id);setCard("");setNote("");setNotice("Order selected. Confirm the next completed task below.");setTimeout(()=>cardInput.current?.focus(),0);}else setError(matches.length?"Multiple plushies match. Choose the correct row below.":"This barcode is not in the selected batch.");}
  const visible=items.filter(i=>filter==="all"||(filter==="issues"?Boolean(i.issue):i.stage===filter));
  async function startTasks(id:string){await run(async()=>{await load(id);setOverview(false);setTaskMode(true);});}
  async function loadNewOrderReview(){const d=await request(`?candidates=1&day=${day}`);setCandidates(d.orders);setChosen([]);requestId.current=draftId||crypto.randomUUID();setBatch(null);setItems([]);setReview(true);setOverview(false);}
  async function completeTask(item:ProductionItem,action:string,orderBarcode:string,cardCode:string,taskNote:string){await request("",{action,itemId:item.id,version:item.version,orderBarcode,cardCode,note:taskNote});const updated=await load(item.batch_id);await list();return updated;}
- async function downloadAudio() {
+ async function downloadAudio(progress:(completed:number)=>void=()=>{}) {
   if (!batch) throw Error("Choose a batch.");
-  const cohort = items.filter(i => (!i.disposition || i.disposition === "active") && i.stage === "labels_printed");
+  const cohort = items.filter(i => !i.disposition || i.disposition === "active");
   const controller = new AbortController();
   const result = await prepareBatchAudioFiles(
    cohort.map(i => ({ ...i.order, id: i.order_id } as Order)),
    batch.id,
    token,
    controller.signal,
-   () => {},
+   ({completed}) => progress(completed),
    "/api/production-tracking/audio",
   );
   if (result.missing.length || !result.available) {
-   throw Error("Missing audio. Remove or leave behind affected orders before downloading.");
+   const names=cohort.filter(i=>result.missing.includes(i.order_id)).map(i=>"#"+(i.order?.orderNumber||i.order_id));
+   throw Error("Missing audio for "+names.join(", ")+". Attach a recording or leave the affected order for tomorrow.");
   }
   const blob = await buildAudioZip(result.files);
   const url = URL.createObjectURL(blob);
@@ -64,14 +66,7 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
   link.download = `production-${batch.production_date}-batch-${batchIdentifier}-audio.zip`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  await request("", {
-   action: "audio_complete",
-   batchId: batch.id,
-   versions: Object.fromEntries(cohort.map(i => [i.id, i.version])),
-  });
-  const updated = await load(batch.id);
-  await list();
-  return updated;
+
  }
  if (assistant && overview) {
    const activeBatches = batches.flatMap(batch => {
@@ -88,7 +83,7 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
      <div className={styles.page}>
        <section className={styles.panel}>
          <h2>Today’s production</h2>
-         <p>Start a batch from New Orders or pick up an existing batch at its next step.</p>
+         <p>Start a batch from New Orders or continue an open batch.</p>
          {error && <p role="alert" className={styles.error}>{error}</p>}
          {notice && <p role="status">{notice}</p>}
          {reviewPreparedOrders && error && <button disabled={busy} onClick={()=>void run(loadNewOrderReview)}>Retry order selection</button>}
@@ -104,7 +99,7 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
            <h2>{productionBatchLabel(batch.batch_number)}</h2>
            <p>Created {productionBatchCreatedAt(batch.created_at)} · Production date {batch.production_date}</p>
            <p>{active.length} orders in progress · {issues} need attention · Planned pickup {batch.pickup_date}</p>
-           <p><strong>{taskInstructions[next]?.title}</strong> · {ready ? ready + " ready at this step" : "Resolve issues to continue"}</p>
+           <p><strong>{taskInstructions[next]?.title}</strong>{next!=="received"&&next!=="labels_printed"&&(ready ? " · "+ready+" ready at this step" : " · Resolve issues to continue")}</p>
            <button disabled={busy} onClick={() => void startTasks(batch.id)}>
              {ready ? "Continue this batch" : "Review batch issues"}
            </button>
@@ -115,8 +110,8 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
  }
 
  if(assistant&&!batch)return <div className="batch-workspace"><DailyProductionProgress step={3}/><section className="card batch-step">
- <small>STEP 3 OF 6 · REVIEW ORDERS</small><h2>Choose today’s production orders</h2>
- <p>Choose which New Orders to make for this production date. Confirm your selection to prepare shipping labels.</p>
+ <small>STEP 3 OF 4 · REVIEW ORDERS</small><h2>Choose today’s production orders</h2>
+ <p>Choose which New Orders to make for this production date. Confirm your selection to open the batch checklist.</p>
  {error&&<p role="alert" className={styles.error}>{error}</p>}
  <div className={styles.toolbar}>
    <label>Production date<input type="date" value={day} disabled={busy} onChange={e=>{setDay(e.target.value);setReview(false);setChosen([]);}}/></label>
@@ -125,7 +120,7 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
    <button type="button" disabled={busy} onClick={()=>setOverview(true)}>Back to production overview</button>
  </div>
  <div className={styles.toolbar}>
-   <button type="button" className="button primary" disabled={busy||!chosen.length||!admin} onClick={()=>void create()}>Confirm orders · prepare labels</button>
+   <button type="button" className="button primary" disabled={busy||!chosen.length||!admin} onClick={()=>void create()}>Confirm orders · open checklist</button>
    <span>{chosen.length} selected</span>
  </div>
  {busy&&!review&&<p role="status">Loading new orders…</p>}
@@ -142,9 +137,12 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
    })}</tbody>
  </table>{!shownCandidates.length&&<p>{candidates.length?"No orders match your search.":"No eligible new orders."}</p>}</div>}
  </section></div>;
- if(assistant&&batch&&!overview&&items.some(i=>(!i.disposition||i.disposition==="active")&&i.stage==="received"))return <><div className={styles.panel}><button disabled={busy} onClick={()=>setOverview(true)}>Back to production overview</button></div><ProductionLabelPreparation token={token} admin={admin} batch={batch} items={items} request={request} reload={async()=>{await load(batch.id);await list();}} onPrint={onPrint} onPrintSpeakerTags={onPrintSpeakerTags} decide={(item,action,reason)=>completeTask(item,action,"","",reason)}/></>;
- if(assistant&&batch&&!overview&&items.some(i=>(!i.disposition||i.disposition==="active")&&i.stage==="labels_printed"))return <div className="batch-workspace"><DailyProductionProgress step={6}/><section className="card batch-step"><small>STEP 6 OF 6</small><h2>Download ZIP</h2><p>Download this batch’s audio ZIP to close it and send the selected orders to sewing.</p>{error&&<p role="alert">{error}</p>}<div className="batch-buttons"><button type="button" className="button secondary" disabled={busy} onClick={()=>void run(()=>onPrintSpeakerTags(items.filter(i=>!i.disposition||i.disposition==="active").map(i=>({...i.order,id:i.order_id} as Order))))}>Print speaker tags · 20 × 10 mm</button><button type="button" className="button primary" disabled={busy} onClick={()=>void run(async()=>{await downloadAudio();setTaskMode(false);setOverview(true);setNotice("Batch closed and sent to sewing.");})}>{busy?"Preparing ZIP…":"Download ZIP · close batch"}</button><button type="button" className="button secondary" disabled={busy} onClick={()=>setOverview(true)}>Back to today’s production</button></div></section></div>;
- if((taskMode||assistant)&&batch)return <ProductionTaskMode onOpenScanner={onOpenScanner} batch={batch} initialItems={items} commit={completeTask} downloadAudio={downloadAudio} onPrint={onPrint} onPrintSpeakerTags={onPrintSpeakerTags} onExit={()=>{if(assistant){setTaskMode(false);setOverview(true);void run(()=>list());return;}setTaskMode(false);void run(async()=>{await list();await load(batch.id);});}}/>;
+ if((assistant||taskMode)&&batch&&batch.checklist)return <ProductionLabelPreparation
+   key={batch.id} token={token} admin={admin} batch={batch} checklist={batch.checklist} items={items} request={request}
+   reload={()=>load(batch.id)} onPrint={onPrint} onPrintSpeakerTags={onPrintSpeakerTags} downloadAudio={downloadAudio}
+   onExit={closed=>{setTaskMode(false);setOverview(true);setNotice(closed?"Batch closed and sent to sewing.":"");void run(list);}}
+   decide={(item,action,reason)=>completeTask(item,action,"","",reason)}/>;
+ if((taskMode||assistant)&&batch)return <ProductionTaskMode onOpenScanner={onOpenScanner} batch={batch} initialItems={items} commit={completeTask} onPrint={onPrint} onPrintSpeakerTags={onPrintSpeakerTags} onExit={()=>{if(assistant){setTaskMode(false);setOverview(true);void run(()=>list());return;}setTaskMode(false);void run(async()=>{await list();await load(batch.id);});}}/>;
  return <div className={styles.page}>
 
  {screen==="today"&&<>
@@ -162,7 +160,8 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
    {batch ? <>
      <h2>{productionBatchLabel(batch.batch_number)}</h2>
      <div className={styles.toolbar}>
-       <button type="button" disabled={busy||!packingOrders.length} onClick={()=>void run(async()=>{
+       {!batchIsOpen(items)&&<button disabled={busy||!packingOrders.length} onClick={()=>void run(()=>downloadAudio())}>Download voice ZIP</button>}
+       <button type="button" disabled={busy||!packingOrders.length||(batchIsOpen(items)&&packingOrders.some(o=>!o.shippingLabelUrl))} onClick={()=>void run(async()=>{
          setNotice("");
          const result=await onPrint(packingOrders);
          if(result===false)throw Error("Could not generate packing slips and shipping labels. Try again.");

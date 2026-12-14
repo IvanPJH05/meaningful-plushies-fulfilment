@@ -1,7 +1,7 @@
 import {batchSchedule,type ProductionBatch,type ProductionItem,type ProductionStage} from "./production-tracking.ts";
 export const taskInstructions:Partial<Record<ProductionStage,{title:string;instruction:string;done:string}>>={
- received:{title:"Print this plushie's shipping label",instruction:"Print the label and packing slip. Keep them with this plushie throughout production.",done:"Label printed"},
- labels_printed:{title:"Download the batch audio ZIP",instruction:"Download the MP3 ZIP for this batch, then upload each recording to its matching speaker. Downloading starts the Sewing stage for every included order.",done:"Download ZIP · start Sewing"},
+ received:{title:"Batch checklist",instruction:"Prepare the batch and close it when all tasks are complete.",done:"Open checklist"},
+ labels_printed:{title:"Batch checklist",instruction:"Finish any remaining tasks before closing this batch.",done:"Open checklist"},
  audio_ready:{title:"Attach the speaker and stuff the plushie",instruction:"Use this order's prepared speaker. Secure it inside the correct plushie, then add the stuffing.",done:"Speaker attached · stuffing complete"},
  stuffed:{title:"Hand this plushie to the tailor",instruction:"Keep the order label attached. Confirm only after the plushie has actually been handed over for sewing.",done:"Handed to tailor"},
  at_tailor:{title:"Scan the returned plushie and check its audio",instruction:"Scan its order barcode to play the saved reference. Play the plushie’s speaker and check the audio is correct. Pass moves it to Sewing Done.",done:"QC passed · Sewing Done"},

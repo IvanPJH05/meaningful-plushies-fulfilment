@@ -3375,15 +3375,15 @@ function Home() {
 
   async function printSpeakerTags(batchOrders?: Order[]) {
     const tagOrders = batchOrders ?? packingOrders;
-    if (documentOperation.current) return;
+    if (documentOperation.current) return false;
     if (!tagOrders.length || tagOrders.length > 100) {
       setNotice("Select between 1 and 100 orders for speaker tags.");
-      return;
+      return false;
     }
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       setNotice("Allow pop-ups for this site, then press Speaker tags again.");
-      return;
+      return false;
     }
     printWindow.document.title = "Preparing speaker tags";
     printWindow.document.body.textContent = "Preparing 20 × 10 mm speaker tags…";
@@ -3406,9 +3406,11 @@ function Home() {
       printWindow.location.replace(url);
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setNotice(`${rows.length} speaker tag${rows.length === 1 ? "" : "s"} prepared. Print at Actual size (100%) on 20 × 10 mm labels. Order statuses are unchanged.`);
+      return true;
     } catch (error) {
       printWindow.close();
       setNotice(error instanceof Error ? error.message : "Could not generate speaker tags.");
+      return false;
     } finally {
       documentOperation.current = false;
       setDocumentTask("");
@@ -3445,6 +3447,7 @@ function Home() {
       if (batchOrders) printingOrders = await Promise.all(batchOrders.map(async order => {
         const full = await fetchSharedOrderById(order.id);
         if (!full) throw new Error(`Order ${order.orderNumber} could not be loaded for printing.`);
+        if (!advanceProduction && order.shippingLabelUrl && full.shippingLabelUrl !== order.shippingLabelUrl) throw new Error("Shipping label changed. Refresh the batch before printing.");
         return full;
       }));
       const transitions = (advanceProduction ? printingOrders : [])
@@ -6285,9 +6288,9 @@ function Home() {
         {hasMoreOrderSummaries && <div ref={orderSummaryLoadMoreSentinel} className="table-footer"><button className="button secondary small" type="button" disabled={loadingMoreOrderSummaries} onClick={() => void loadNextOrderSummaries()}>{loadingMoreOrderSummaries ? t("Loading more orders...") : t("Load next 100 orders")}</button></div>}
       </section>}
       {view === "shopify_app" && session.role === "admin" && <ShopifyAppWorkspace sessionToken={session.token} />}
-      {workspace === "batch_fulfilment" && <BatchFulfilmentWorkspace onPrintSpeakerTags={printSpeakerTags} token={session.token} initialBatchId={activeBatchId} onOrdersChanged={() => loadSharedData()} onPrint={batchOrders => printPackingSlips("both", batchOrders)} onEnvelopes={printEnvelopes} onNfc={writeCertificateLinkToNfc} onStartNfc={startNfcHelper} certificateFor={certificateLink} onOpenOrder={async order => { const full = await fetchSharedOrderById(order.id); if (!full) throw new Error("Order could not be loaded. Try again."); setBatchSelectedOrder(full); hydratedOrderIds.current.add(full.id); setSelectedId(full.id); }} />}
+      {workspace === "batch_fulfilment" && <BatchFulfilmentWorkspace onPrintSpeakerTags={async rows => { await printSpeakerTags(rows); }} token={session.token} initialBatchId={activeBatchId} onOrdersChanged={() => loadSharedData()} onPrint={batchOrders => printPackingSlips("both", batchOrders)} onEnvelopes={printEnvelopes} onNfc={writeCertificateLinkToNfc} onStartNfc={startNfcHelper} certificateFor={certificateLink} onOpenOrder={async order => { const full = await fetchSharedOrderById(order.id); if (!full) throw new Error("Order could not be loaded. Try again."); setBatchSelectedOrder(full); hydratedOrderIds.current.add(full.id); setSelectedId(full.id); }} />}
       {view === "social_media_manager" && session.role === "admin" && <SocialMediaManager token={session.token} />}
-      {workspace === "production_tracking" && (session.role === "admin" || session.role === "staff") && (view === "production_scanner" ? <ProductionScannerWorkspace token={session.token} orders={orders} audioSourceFor={meaningfulMessageLink} /> : view === "production_orders" ? <ProductionOrderTracking token={session.token} onOpenOrder={async order=>{const full=await fetchSharedOrderById(order.id);if(!full)throw new Error("Order could not be loaded.");hydratedOrderIds.current.add(full.id);setBatchSelectedOrder(full);setSelectedId(full.id);}}/> : view === "production_batches" ? <ProductionTrackingWorkspace onPrintSpeakerTags={printSpeakerTags} onOpenScanner={()=>setView("production_scanner")} screen={view === "production_batches" ? "manage" : "today"} onScreenChange={screen => setView(screen === "manage" ? "production_batches" : "production_tracking")} token={session.token} admin={session.role === "admin"} onPrint={orders => printPackingSlips("both", orders, false)} onOpenOrder={async order => { const full = await fetchSharedOrderById(order.id); if (!full) throw new Error("Order could not be loaded."); hydratedOrderIds.current.add(full.id); setBatchSelectedOrder(full); setSelectedId(full.id); }} /> : <DailyProductionAssistant token={session.token} admin={session.role === "admin"} importPanel={<><p>TikTok orders arrive automatically. Finish their voice and plushie details below. <button className="button secondary" onClick={() => setView("import")}>Open CSV import</button></p><TikTokCustomisationQueue onDirtyChange={setProductionCustomisationDirty} orders={orders.filter(order => order.status === "awaiting_customisation" && order.salesChannel === "tiktok")} onSave={updateOrder} onFinish={order => setStatus(order, "new_order", true)} /></>} importDirty={productionCustomisationDirty} production={(onCycleComplete,reviewPreparedOrders,draftId)=><ProductionTrackingWorkspace onPrintSpeakerTags={printSpeakerTags} draftId={draftId} reviewPreparedOrders={reviewPreparedOrders} onOpenScanner={()=>setView("production_scanner")} assistant onCycleComplete={onCycleComplete} screen="today" onScreenChange={screen => setView(screen === "manage" ? "production_batches" : "production_tracking")} token={session.token} admin={session.role === "admin"} onPrint={orders => printPackingSlips("both", orders)} onOpenOrder={async order => { const full = await fetchSharedOrderById(order.id); if (!full) throw new Error("Order could not be loaded."); hydratedOrderIds.current.add(full.id); setBatchSelectedOrder(full); setSelectedId(full.id); }} />}/>)}
+      {workspace === "production_tracking" && (session.role === "admin" || session.role === "staff") && (view === "production_scanner" ? <ProductionScannerWorkspace token={session.token} orders={orders} audioSourceFor={meaningfulMessageLink} /> : view === "production_orders" ? <ProductionOrderTracking token={session.token} onOpenOrder={async order=>{const full=await fetchSharedOrderById(order.id);if(!full)throw new Error("Order could not be loaded.");hydratedOrderIds.current.add(full.id);setBatchSelectedOrder(full);setSelectedId(full.id);}}/> : view === "production_batches" ? <ProductionTrackingWorkspace onPrintSpeakerTags={printSpeakerTags} onOpenScanner={()=>setView("production_scanner")} screen={view === "production_batches" ? "manage" : "today"} onScreenChange={screen => setView(screen === "manage" ? "production_batches" : "production_tracking")} token={session.token} admin={session.role === "admin"} onPrint={orders => printPackingSlips("both", orders, false)} onOpenOrder={async order => { const full = await fetchSharedOrderById(order.id); if (!full) throw new Error("Order could not be loaded."); hydratedOrderIds.current.add(full.id); setBatchSelectedOrder(full); setSelectedId(full.id); }} /> : <DailyProductionAssistant token={session.token} admin={session.role === "admin"} importPanel={<><p>TikTok orders arrive automatically. Finish their voice and plushie details below. <button className="button secondary" onClick={() => setView("import")}>Open CSV import</button></p><TikTokCustomisationQueue onDirtyChange={setProductionCustomisationDirty} orders={orders.filter(order => order.status === "awaiting_customisation" && order.salesChannel === "tiktok")} onSave={updateOrder} onFinish={order => setStatus(order, "new_order", true)} /></>} importDirty={productionCustomisationDirty} production={(onCycleComplete,reviewPreparedOrders,draftId)=><ProductionTrackingWorkspace onPrintSpeakerTags={printSpeakerTags} draftId={draftId} reviewPreparedOrders={reviewPreparedOrders} onOpenScanner={()=>setView("production_scanner")} assistant onCycleComplete={onCycleComplete} screen="today" onScreenChange={screen => setView(screen === "manage" ? "production_batches" : "production_tracking")} token={session.token} admin={session.role === "admin"} onPrint={orders => printPackingSlips("both", orders, false)} onOpenOrder={async order => { const full = await fetchSharedOrderById(order.id); if (!full) throw new Error("Order could not be loaded."); hydratedOrderIds.current.add(full.id); setBatchSelectedOrder(full); setSelectedId(full.id); }} />}/>)}
       {workspace === "audio_scanner" && session.role === "admin" && <AudioScannerWorkspace orders={orders} audioSourceFor={meaningfulMessageLink} />}
 
       {workspace === "marketing" && session.role === "admin" && <MarketingUgcWorkspace token={session.token} orders={orders} />}

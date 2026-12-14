@@ -51,3 +51,14 @@ Deployment dpl_VFnbRf2RBrZ7sc9SuL13dn7zAjSG promoted. TypeScript + 11 workflow/l
 Styling correction: removed production .page descendant overrides around shared import/manual forms. TikTok DOM computed font, padding, height, width and background matched the original CSV Import page for labels, inputs, textareas, columns and action button. Label preparation reuses batch-workspace/batch-step/batch-label-drop/button styles. Scan tasks now focus/select the current order/card field on background click and auto-focus the card after an order match. Interactive controls are excluded. TypeScript and 7 workflow tests passed. Deployment dpl_DUjyAGdptSYGMPDtLE464re4N8B9 promoted and live screenshot checked. Physical scanner behavior was not hardware-tested.
 
 Order tracking staff page added under Daily Production (production_orders). Reads existing fulfilment_orders with paginated server search and joins production_items for stage/issue information. No duplicate order storage. Full order action reuses existing drawer and permissions. Staff-only /api/production-tracking/orders; unauthenticated access verified rejected. Build/typecheck passed; deployment dpl_E49HjvaMSbvz6LNTZr1sVveZPGkN promoted.
+
+## Daily batch checklist · 15 December 2026
+
+In Daily Production, confirming the selected orders opens one checklist. The earlier six-step descriptions above refer to the previous workflow.
+
+- Download the voice ZIP at any time. All active orders need a playable recording. A failed download leaves progress incomplete. The browser reports the download starting and cannot verify the file was saved.
+- Open the speaker order IDs PDF before or after attaching labels. Print at 100% on 20 × 10 mm stickers. Check the box after printing.
+- Pair every shipping label, including COD waybills, using PDF upload or the TikTok panel. Print the combined slips and labels from the checklist, then tick the box. Large batches have two print sets.
+- Press Close batch to send the included orders to sewing. The voice ZIP remains available from Batches & history.
+
+The server stores confirmations in production_batches.preparation. An order-set change invalidates all three output confirmations. Uploading a label preserves speaker and voice progress. The explicit close action validates the latest output fingerprints, issues and label coverage under lock. It advances labels and sewing in a single transaction. Install the daily_batch_checklist migration before releasing the new UI. Older browser tabs should refresh.

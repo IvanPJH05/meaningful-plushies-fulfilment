@@ -5,7 +5,7 @@ import type { ShippingReview } from "@/lib/tiktok-shipping";
 import type { Order } from "@/lib/types";
 import styles from "./tiktok-shipping-panel.module.css";
 
-export function TikTokShippingPanel({ orders, token, onChanged, onPrint }: { orders: Order[]; token: string; onChanged: () => Promise<unknown>; onPrint: (orders: Order[]) => Promise<unknown> }) {
+export function TikTokShippingPanel({ orders, token, onChanged, onPrint, disabled = false }: { disabled?: boolean; orders: Order[]; token: string; onChanged: () => Promise<unknown>; onPrint: (orders: Order[]) => Promise<unknown> }) {
   const selected = orders.filter(order => order.salesChannel === "tiktok");
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [reviews, setReviews] = useState<ShippingReview[]>([]), [choices, setChoices] = useState<Record<string, string>>({}), [checked, setChecked] = useState<string[]>([]);
@@ -65,7 +65,7 @@ export function TikTokShippingPanel({ orders, token, onChanged, onPrint }: { ord
     finally { lock.current = false; setBusy(false); }
   }
   return <>
-    <button className="button secondary" disabled={!selected.length || selected.length > 200 || busy} onClick={() => void inspect()}>TikTok shipping · {selected.length}</button>
+    <button className="button secondary" disabled={disabled || !selected.length || selected.length > 200 || busy} onClick={() => void inspect()}>TikTok shipping · {selected.length}</button>
     {open && <div className={styles.backdrop}><section role="dialog" aria-modal="true" aria-labelledby="tiktok-shipping-title" className={styles.dialog}>
       <div className="section-heading"><div><h2 id="tiktok-shipping-title">TikTok shipments & shipping labels</h2><p>Review packages, arrange shipment, then print their official A6 labels with your packing slips.</p></div><button className="button secondary" disabled={busy} onClick={() => setOpen(false)}>Close</button></div>
       <p>Shipment booking does not complete production or mark a parcel collected. Split or combined packages must be handled in TikTok Seller Center.</p>

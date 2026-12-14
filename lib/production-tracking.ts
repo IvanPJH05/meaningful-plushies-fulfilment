@@ -1,6 +1,6 @@
 export const productionStages=["received","labels_printed","audio_ready","stuffed","at_tailor","returned","audio_passed","packed","collected","delivered"] as const;
 export type ProductionStage=typeof productionStages[number];
-export const stageLabels:Record<ProductionStage,string>={received:"Batch closed",labels_printed:"Labels printed",audio_ready:"Audio uploaded",stuffed:"Speaker attached & stuffed",at_tailor:"Sewing",returned:"Returned from tailor",audio_passed:"Sewing Done",packed:"Completed · awaiting J&T pickup",collected:"Collected by courier",delivered:"Delivered"};
+export const stageLabels:Record<ProductionStage,string>={received:"Preparing batch",labels_printed:"Labels printed",audio_ready:"Audio uploaded",stuffed:"Speaker attached & stuffed",at_tailor:"Sewing",returned:"Returned from tailor",audio_passed:"Sewing Done",packed:"Completed · awaiting J&T pickup",collected:"Collected by courier",delivered:"Delivered"};
 export const customerLabels:Record<ProductionStage,string>={received:"Order confirmed for production",labels_printed:"Preparing your plushie",audio_ready:"Your voice message is ready",stuffed:"Your plushie is taking shape",at_tailor:"Your plushie is being sewn",returned:"Back from our tailor",audio_passed:"Quality check passed",packed:"Packed and ready for collection",collected:"With the courier",delivered:"Delivered"};
 export function batchSchedule(day:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||new Date(`${day}T00:00:00Z`).toISOString().slice(0,10)!==day)throw new Error("Choose a valid production date.");
@@ -16,7 +16,9 @@ export function matchesProductionBarcode(order:{id?:unknown;orderNumber?:unknown
  const number=String(order.orderNumber||"").replace(/^#/,"").toUpperCase();
  return Boolean(scan)&&(scan===String(order.id||"").toUpperCase()||scan===number||(/^TT\d+$/.test(scan)&&number.startsWith(scan+" ")));
 }
-export type ProductionBatch={id:string;batch_number?:number;production_date:string;cutoff_at:string;pickup_date:string;created_at:string};
+export type PreparationTask = "voice" | "tags" | "packing";
+export type BatchChecklist = { current: Record<PreparationTask,string>; saved: Partial<Record<PreparationTask,string>> };
+export type ProductionBatch={checklist?:BatchChecklist;id:string;batch_number?:number;production_date:string;cutoff_at:string;pickup_date:string;created_at:string};
 export type ProductionItem={id:string;batch_id:string;order_id:string;stage:ProductionStage;issue:string;tracking_token:string;version:number;disposition?:"active"|"deferred"|"removed";deferred_until?:string|null;carried_issue?:string;certificate_code:string|null;nfc_paired?:boolean;playback_only?:boolean;order?:Record<string,unknown>};
 
 export function productionBatchLabel(number?: number) {
