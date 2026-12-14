@@ -63,6 +63,18 @@ test("warehouse completion gates Packed on live label match, paired NFC, and sav
   await db.exec(`update storage.objects set metadata='{"size":10000}';`);
   await db.exec(`update fulfilment_orders set status='sent_for_sewing',data='{}';update packing_proof_videos set status='processing',capture_mode='timed',tracking_verified_at=null,tracking_number='',processing_token='${lease}',lease_until=now()+interval '2 minutes';`);await db.exec(complete);
   assert.equal((await db.query<{status:string}>('select status from fulfilment_orders')).rows[0].status,'packed');
+  await db.exec(await readFile(new URL('../supabase/migrations/20261214182019_scanner_packing_completion.sql',import.meta.url),'utf8'));
+  await db.exec(`update fulfilment_orders set status='issue',data='{}';update packing_proof_videos set status='processing',capture_mode='scanner',tracking_verified_at=null,tracking_number='',processing_token='${lease}',lease_until=now()+interval '2 minutes';delete from storage.objects;`);
+  await assert.rejects(db.exec(complete),/not been saved online/);
+  await db.exec(`insert into storage.objects values ('packing-proof','${proof}/proof.mp4','{"size":10000}');update nfc_cards set order_id='other';`);
+  await assert.rejects(db.exec(complete),/NFC card no longer matches/);
+  assert.equal((await db.query<{status:string}>('select status from fulfilment_orders')).rows[0].status,'issue');
+  await db.exec(`update nfc_cards set order_id='test';`);await db.exec(complete);
+  assert.equal((await db.query<{status:string}>('select status from fulfilment_orders')).rows[0].status,'packed');
+  assert.equal((await db.query<{status:string}>('select status from packing_proof_videos')).rows[0].status,'ready');
+  await assert.rejects(db.exec('update packing_proof_videos set pack_after_save=false'),/check constraint/);
   const access=(await db.query<{anon:boolean;service:boolean}>(`select has_function_privilege('anon','public.packing_station_complete(uuid,uuid,uuid,text,integer)','execute') anon,has_function_privilege('service_role','public.packing_station_complete(uuid,uuid,uuid,text,integer)','execute') service`)).rows[0];assert.deepEqual(access,{anon:false,service:true});
  }finally{await db.close();}
 });
+
+ test("scanner clips need a valid card and complete video but no shipping label",()=>{const now=Date.now(),raw={id:"00000000-0000-4000-8000-000000000001",orderId:"test",orderBarcode:"MPI-test",cardCode:"NFC-100001",scannedAt:new Date(now-2000).toISOString(),sourceStartedAt:new Date(now-2000).toISOString(),size:20000,contentType:"video/webm",captureMode:"scanner",durationMs:2000};const valid=validatePackingCapture(raw,now);assert.equal(valid.captureMode,"scanner");assert.equal(valid.offsetMs,0);assert.equal(valid.trackingNumber,undefined);for(const patch of [{durationMs:0},{durationMs:180001},{cardCode:"bad"},{size:0},{contentType:"text/html"},{sourceStartedAt:new Date(now-9000).toISOString()}])assert.throws(()=>validatePackingCapture({...raw,...patch},now));});
