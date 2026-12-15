@@ -1,4 +1,6 @@
 "use client";
+import { SpeakerWorkspace } from "./speaker-workspace";
+import { useLanguage } from "./dashboard-language";
 import { compactOrderLabel } from "@/lib/table-layout";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {productionBatchLabel,productionBatchCreatedAt,batchSchedule,malaysiaToday,matchesProductionBarcode,stageLabels,productionStages,type ProductionItem,type ProductionBatch,type ProductionStage} from "@/lib/production-tracking";
@@ -17,6 +19,8 @@ function batchIsOpen(items: Pick<ProductionItem,"stage"|"disposition">[]) {
 }
 type Event={actorName?:string;id:number;item_id:string;stage:keyof typeof stageLabels;kind:string;note:string;created_at:string};
 export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,onPrintSpeakerTags,onOpenOrder,screen,onScreenChange,assistant=false,onCycleComplete,reviewPreparedOrders=false,draftId}:{onOpenScanner:()=>void;assistant?:boolean;onCycleComplete?:()=>void;reviewPreparedOrders?:boolean;draftId?:string;screen:"today"|"manage";onScreenChange:(screen:"today"|"manage")=>void;token:string;admin:boolean;onPrint:(orders:Order[])=>Promise<unknown>;onPrintSpeakerTags:(orders:Order[])=>Promise<boolean>;onOpenOrder:(order:Order)=>Promise<void>}){
+ const {t}=useLanguage();
+ const [archive,setArchive]=useState(false);
  const [,tick]=useState(0);useEffect(()=>{const timer=setInterval(()=>tick(value=>value+1),30000);return()=>clearInterval(timer);},[]);
  const setScreen=onScreenChange;const [taskMode,setTaskMode]=useState(false),[overview,setOverview]=useState(assistant&&!reviewPreparedOrders);
  const [batches,setBatches]=useState<Batch[]>([]),[batch,setBatch]=useState<ProductionBatch|null>(null),[items,setItems]=useState<ProductionItem[]>([]),[events,setEvents]=useState<Event[]>([]),[current,setCurrent]=useState("");
@@ -151,7 +155,12 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
  {!batches.length&&<section className={styles.panel}><h2>No production batches yet</h2><p>Prepare your first batch in Batches & history. Once closed, your guided tasks will appear here.</p></section>}
  {batches.map(b=>{const ready=b.production_items.filter(i=>(!i.disposition||i.disposition==="active")&&!i.issue&&taskInstructions[i.stage as keyof typeof taskInstructions]&&taskReady(b,i.stage,malaysiaToday()));const issues=b.production_items.filter(i=>i.issue).length;const upcoming=b.production_items.filter(i=>(!i.disposition||i.disposition==="active")&&!i.issue&&taskInstructions[i.stage as keyof typeof taskInstructions]&&!taskReady(b,i.stage,malaysiaToday())).length;return <section className={styles.panel} key={b.id}><h2>Production date · {b.production_date}</h2><p><strong>{ready.length} ready tasks</strong> · {issues} issues · {upcoming} unavailable · Pickup {b.pickup_date}</p><ul>{Object.entries(taskInstructions).map(([stage,task])=>{const count=ready.filter(i=>i.stage===stage).length;return count?<li key={stage}>{task.title} · {count}</li>:null;})}</ul><div className={styles.toolbar}><button disabled={busy||!ready.length} onClick={()=>void startTasks(b.id)}>Start tasks</button><button disabled={busy} onClick={()=>void run(async()=>{await load(b.id);setScreen("manage");})}>View batch / resolve issues</button></div></section>;})}
  </>}
- {screen==="manage"&&<section className={styles.panel}>
+ {screen==="manage"&&<>
+   <div className="batch-section-tabs" role="group" aria-label={t("Batches & history")}>
+     <button aria-pressed={!archive} onClick={()=>setArchive(false)}>{t("All batches")}</button>
+     <button aria-pressed={archive} onClick={()=>setArchive(true)}>{t("Speaker archive")}</button>
+   </div>
+   {archive ? <SpeakerWorkspace token={token} archive /> : <section className={styles.panel}>
    {error&&<p role="alert" className={styles.error}>{error}</p>}
    <div className={styles.toolbar}>
      {batch&&<button disabled={busy} onClick={()=>{setBatch(null);setItems([]);}}>Back to batches</button>}
@@ -190,6 +199,6 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
      </table></div>
      {!batches.length&&!error&&<p>{busy?"Loading batches…":"No batches yet."}</p>}
    </>}
- </section>}
+ </section>}</>}
  </div>;
 }
