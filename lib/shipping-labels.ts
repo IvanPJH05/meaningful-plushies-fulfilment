@@ -2,8 +2,10 @@ export type ShippingLabelSource = "jnt" | "tiktok";
 
 export function identifyShippingLabel(text: string): { source: ShippingLabelSource; reference: string } | null {
   const compact = text.replace(/\s+/g, " ").trim();
-  const tikTokOrder = compact.match(/order\s*id\s*:?\s*(\d{8,})/i);
-  if (tikTokOrder) return { source: "tiktok", reference: tikTokOrder[1] };
+  // TikTok's newer J&T template prints "Order Id( 123... ):" across PDF text runs.
+  // Keep the ID anchored to its heading so the tracking barcode cannot match.
+  const tikTokOrder = compact.match(/order\s*id\s*[:：]?\s*(?:\(\s*(\d{8,})\s*\)|(\d{8,}))/i);
+  if (tikTokOrder) return { source: "tiktok", reference: tikTokOrder[1] || tikTokOrder[2] };
 
   // J&T puts the Shopify order reference in its Remark field. Different J&T
   // templates put the word before or after the value, and some omit the space
