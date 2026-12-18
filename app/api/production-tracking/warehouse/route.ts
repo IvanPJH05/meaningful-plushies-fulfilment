@@ -7,7 +7,8 @@ export const runtime = "nodejs";
 export const preferredRegion = "icn1";
 
 // Reuse the existing read-only barcode resolution and gated NFC pairing.
-// Neither endpoint marks the order Packed.
+// Lookup and pairing leave the stage unchanged. Explicit camera-free completion
+// below requires the paired card and matching shipping label before marking Packed.
 export async function GET(request: Request) {
   if (new URL(request.url).searchParams.has("scanBarcode")) return lookup(request);
   try {
@@ -36,4 +37,17 @@ export async function GET(request: Request) {
   } catch (error) { return failure(error); }
 }
 
-export async function POST(request: Request) { return pair(request); }
+export async function POST(request: Request) {
+  // Keep the tablet's existing pairing protocol unchanged.
+  try {
+    const raw=await request.clone().text();
+    if(raw.length>5000)throw new PairingError("Invalid packing request.");
+    const body=JSON.parse(raw);
+    if(body.action!=="finishWithoutVideo")return pair(request);
+    const {client,actor}=await context(request);
+    if(body.recordVideo!==false||typeof body.orderId!=="string"||!body.orderId||body.orderId.length>200||typeof body.orderBarcode!=="string"||!body.orderBarcode||body.orderBarcode.length>512||typeof body.trackingNumber!=="string"||!/^[A-Z0-9]{6,40}$/.test(body.trackingNumber)||typeof body.cardCode!=="string"||!/^(NFC-\d{6,12}|\d{6})$/.test(body.cardCode))throw new PairingError("Scan the order, NFC card and matching shipping label.");
+    const result=await client.rpc("packing_station_finish_without_video",{p_actor:actor,p_order:body.orderId,p_barcode:body.orderBarcode,p_card:body.cardCode,p_tracking:body.trackingNumber});
+    if(result.error)throw new PairingError(result.error.message,409);
+    return NextResponse.json({ok:true,paired:true,packed:true},{headers});
+  }catch(error){return failure(error);}
+}
