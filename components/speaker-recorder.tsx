@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {nextSpeaker,recordingKey,type SpeakerBatch,type SpeakerOrder} from "@/lib/speaker-batches";
 import {analyseRecording,enhanceRecording,rate,voiceAt,releaseTime,speakerCue,timedRecording,type Preset,type Recording} from "@/lib/speaker-audio";
 import { SpeakerPicture } from "./speaker-picture";
+import { SpeakerWaveform } from "./speaker-waveform";
 import { SpeakerCapCut } from "./speaker-capcut";
 import { mono } from "@/lib/speaker-transfer";
 import { normalize, playbackSamples } from "@/lib/speaker-audio";
@@ -168,7 +169,7 @@ function Station({order,token,batch,auto,archive,player,target,setTarget,confirm
         const length=preview?buffer.duration:buffer.duration-voiceAt-releaseTime;
         const cue=speakerCue(elapsed,length);
         setPhase(preview?"preview":cue==="check"?"release":cue);
-        update(Math.min(1,Math.max(0,(elapsed-(preview?0:voiceAt))/length)));
+        update(Math.min(1,Math.max(0,elapsed/buffer.duration)));
         frame.current=requestAnimationFrame(draw);
       }
       draw();
@@ -189,16 +190,20 @@ function Station({order,token,batch,auto,archive,player,target,setTarget,confirm
   return <>
     <section className={styles.station} data-phase={countdown?"count":phase}>
       <div className={styles.order}>{order.label} <span>{order.character}</span></div>
-      {recording&&!archive&&!active&&<small>{recording.enhanced?"Speaker · CapCut enhanced":"Speaker · No CapCut copy"} · Checks play the original</small>}
+      {recording&&!archive&&<small>{recording.enhanced?"Speaker · CapCut enhanced":"Speaker · No CapCut copy"} · Checks play the original</small>}
       <div className={styles.guide}>
         {!active&&<SpeakerPicture mode={error?"error":phase==="check"?"check":"ready"}/>}
         <div>
           <h2 aria-live="assertive">{t(title)}</h2>
           <p>{t(error||help)}</p>
-          {active&& !countdown && <progress aria-label={t("Voice")} max={1} value={progress}/>}
           {recording?.uncertain&&!active&&!error&&<p className={styles.warning}>{t("Speech is unclear. Listen to the full clip before confirming.")}</p>}
         </div>
       </div>
+      {audio&&recording&&!error&&<SpeakerWaveform
+        samples={archive||phase==="preview"?recording.original:audio}
+        original={archive||phase==="preview"}
+        progress={phase==="check"?1:progress}
+      />}
       <div className={styles.actions}>
         {error ? <><button onClick={()=>setRetry(r=>r+1)}>{t("Try again")}</button>
           {skip&&<button onClick={skip}>{t("Leave for review")} → {nextLabel}</button>}</>

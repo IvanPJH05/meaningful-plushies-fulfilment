@@ -24,7 +24,7 @@
 .list{display:grid;gap:8px}
 .list button{grid-template-columns:auto 1fr auto;padding:17px 20px}
 .list button span{color:#1759b1}
-.station{text-align:center;display:grid;gap:24px}
+.station{text-align:center;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .order{font-size:clamp(25px,3vw,38px);line-height:1.2;font-weight:800;overflow-wrap:anywhere}
 .order span{font-weight:500;color:#46617d}
 .guide{display:flex;align-items:center;text-align:left;gap:5%;background:#eef8f4;border-radius:18px;min-height:250px;padding:28px 6%}
@@ -35,14 +35,25 @@
 .scene [data-picture]{display:none}
 .art[data-mode=ready] [data-picture=ready],.art[data-mode=check] [data-picture=check],.art[data-mode=error] [data-picture=error]{display:block}
 .station[data-phase=check] .guide{background:#edf5ff}
-.station:is([data-phase=hold],[data-phase=release],[data-phase=count],[data-phase=preview]) .guide{justify-content:center;text-align:center;min-height:300px}
+.station:is([data-phase=hold],[data-phase=release],[data-phase=count],[data-phase=preview]) .guide{justify-content:center;text-align:center}
 .station[data-phase=count] .guide{background:#fff1d5;color:#883d08}
 .station[data-phase=hold] .guide{background:#124eb2;color:white}
 .station[data-phase=release] .guide{background:#007455;color:white}
-.station:is([data-phase=hold],[data-phase=release],[data-phase=count]) h2{font-size:clamp(52px,8vw,110px);line-height:1.12}
-.station[data-phase=count] h2{font-size:120px}
-.station progress{margin-top:18px}
-.station progress::-webkit-progress-value{background:#45d9b6}
+.station:is([data-phase=hold],[data-phase=release],[data-phase=count]) h2{font-size:clamp(36px,7vw,94px);line-height:1.12}
+.station[data-phase=count] h2{font-size:94px}
+.wave{margin:0 6px 6px}
+.cues{position:relative;font-size:14px;height:29px;line-height:18px;color:#124eb2}
+.cues strong{position:absolute;min-width:max-content;white-space:nowrap}
+.cues strong:first-child{left:0;text-align:right}
+.cues strong:last-child{right:0;text-align:left;color:#007455}
+.track{position:relative;height:clamp(60px,9vh,94px);background:#edf4ff;border-radius:8px;color:#2463c4}
+.track:before{content:"";position:absolute;inset:50% 0 auto;border-top:1px solid #8ca9d4}
+.track svg,.played,.waitZone,.releaseZone{position:absolute;inset:0;width:100%;height:100%}
+.waitZone{background:#fff1d5;border-radius:8px 0 0 8px;box-shadow:inset -2px 0 #124eb2}
+.releaseZone{width:auto;background:#d5f5e9;border-radius:0 8px 8px 0;box-shadow:inset 2px 0 #007455}
+.played{color:#91acd1}
+.cursor{position:absolute;top:-4px;bottom:-4px;width:3px;transform:translateX(-50%);background:#101d31;box-shadow:0 0 0 1px white}
+.cursor:before{content:"";position:absolute;top:-3px;left:50%;transform:translateX(-50%);border:7px solid transparent;border-top:9px solid #101d31}
 .actions{justify-content:center}
 .actions button{font-size:20px;padding:18px 30px}
 .actions .primary{min-width:min(100%,320px);font-weight:750}
@@ -59,11 +70,13 @@
 .tools input{width:20px;height:20px}
 .workspace .warning{color:#853105;background:#fff3dc;border-radius:12px;padding:10px;font-size:16px}
 @media(max-width:760px){
+ .station{gap:12px;padding:14px}
+ .cues{font-size:12px}
  .workspace .batch{grid-template-columns:1fr auto;gap:14px;padding:18px}
  .count{grid-row:2;grid-column:1/-1}
  .open{padding:12px}
- .guide{flex-direction:column;text-align:center;gap:12px;padding:18px}
- .art{width:140px}
+ .guide{flex-direction:column;justify-content:center;text-align:center;gap:12px;padding:16px}
+ .art{width:100px}
  .actions button{width:100%}
  .list button{gap:10px;padding:14px}
  .tools label{flex-wrap:wrap}
@@ -71,7 +84,8 @@
 @media(max-height:800px) and (min-width:761px){
  .workspace{gap:10px}
  .station{padding:18px;gap:15px}
- .guide{min-height:190px;padding:16px 5%}
+ .guide{min-height:220px;padding:16px 5%}
+ .station:is([data-phase=hold],[data-phase=release],[data-phase=count]) h2{font-size:min(7vw,80px)}
  .art{width:23%}
  .actions button{padding:14px 22px}
 }

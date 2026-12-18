@@ -1,13 +1,29 @@
 // All processing stays on the staff device. One timeline drives both the
 // audio and the visual cues, including silence between words.
 export const rate = 48000;
-export const voiceAt = 3.2;
+export const holdAt = 3;
+export const voiceAt = holdAt + 0.2;
 export const releaseTime = 1;
 export function speakerCue(elapsed: number, length: number) {
-  if (elapsed < 3) return String(Math.min(3, Math.ceil(3 - elapsed)));
+  if (elapsed < holdAt) return String(Math.min(holdAt, Math.ceil(holdAt - elapsed)));
   if (elapsed < voiceAt + length) return "hold";
   if (elapsed < voiceAt + length + releaseTime) return "release";
   return "check";
+}
+
+// Use the loudest sample of either polarity in each time slice. Sampling
+// individual points can hide short consonants or make a pause look noisy.
+export function waveformPeaks(samples:Float32Array, columns:number) {
+  const count = Math.min(samples.length, columns);
+  const peaks = new Float32Array(count);
+  let start = 0;
+  for (let column = 0; column < count; column++) {
+    const end = Math.floor((column + 1) * samples.length / count);
+    let peak = 0;
+    for (; start < end; start++) peak = Math.max(peak, Math.abs(samples[start]));
+    peaks[column] = peak;
+  }
+  return peaks;
 }
 
 export type Preset = "Auto" | "Volume only" | "Gentle" | "Voice focus" | "Max";

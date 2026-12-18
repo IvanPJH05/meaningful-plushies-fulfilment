@@ -130,7 +130,7 @@ export function SpeakerCapCut({token,batch,orders,close}:Props){
       <p>Unzip the file. It contains one WAV for all unpacked orders and an order map with each start time.</p>
       <button disabled={busy} onClick={()=>void run(download)}>Download CapCut ZIP</button></div>
     <div><strong>2. Enhance in CapCut</strong>
-      <p>Place the WAV at the start. Turn on Enhance voice at 75. Keep every gap and export audio only as a new WAV.</p></div>
+      <p>Place the WAV at the start. Turn on <strong>Enhance voice at 75</strong> and <strong>Remove background noise</strong> (Reduce noise). Keep every gap and export audio only as a new WAV.</p></div>
     <div><strong>3. Import enhanced voices</strong>
       <p>Select the exported WAV and the original JSON order map together. Separate WAVs with the original order filenames also work.</p>
       <input hidden multiple ref={picker} type="file" accept=".wav,.json" onChange={event=>{
