@@ -150,6 +150,11 @@ export async function analyseRecording(bytes:ArrayBuffer,signal:AbortSignal) {
 }
 
 export type Recording=Awaited<ReturnType<typeof analyseRecording>>;
+
+// The only action that can select a production copy is recording onto a speaker.
+export function playbackSamples(purpose:"check"|"archive"|"record",original:Float32Array,prepared:Float32Array) {
+  return purpose==="record"?prepared:original;
+}
 export async function enhanceRecording(recording:Recording,preset:Preset,target:number){
   const mode=preset==="Auto"?recording.pick:preset;
   if(mode==="Volume only") return normalize(recording.original,target);

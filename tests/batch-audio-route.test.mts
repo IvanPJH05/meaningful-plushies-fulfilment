@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   session: vi.fn(), single: vi.fn(), mp3: vi.fn(), storage: vi.fn(), linkedSessions: vi.fn(), sessionFilter: vi.fn(),
+  list: vi.fn(), upload: vi.fn(),
 }));
 vi.mock("../lib/mobile-api", () => ({
   requireMobileSession: mocks.session,
@@ -19,16 +20,59 @@ vi.mock("../lib/mobile-api", () => ({
       };
       return query;
     },
-    storage: { from: () => ({ download: mocks.storage }) },
+    storage: { from: () => ({ download: mocks.storage, list: mocks.list, upload: mocks.upload }) },
   }),
 }));
 vi.mock("../lib/batch-audio", async importOriginal => ({ ...await importOriginal<typeof import("../lib/batch-audio")>(), cachedBatchMp3: mocks.mp3 }));
 import { GET } from "../app/api/fulfilment/batches/audio/route";
-import { GET as productionGET } from "../app/api/production-tracking/audio/route";
+import { GET as productionGET, POST as importCopy } from "../app/api/production-tracking/audio/route";
+import { hz, wav } from "../lib/speaker-transfer";
+import { convertAudioToMp3 } from "../lib/batch-audio";
+import { sha } from "../lib/speaker-copy";
 
 const order = { id: "fixture", orderNumber: "TT1323 586597798472746996", character: "Tootsie", salesChannel: "tiktok", meaningfulMessage: "Gender: Male", tikTokFileName: "TT1323 TOOTSIE.mp4", tikTokFileDataUrl: `data:video/mp4;base64,${Buffer.from("video-with-audio").toString("base64")}` };
 function request() { return new Request("https://app.test/api/fulfilment/batches/audio?id=batch&orderId=fixture", { headers: { Authorization: "Bearer fixture" } }); }
 beforeEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); mocks.session.mockResolvedValue({ role: "staff" }); mocks.single.mockResolvedValue({ data: { fulfilment_orders: { data: order } }, error: null }); mocks.mp3.mockResolvedValue(Buffer.from("ID3-mp3-data")); });
+describe("separate CapCut copies",()=>{
+  const upload=(bytes:Uint8Array,hash:string)=>new Request(request().url,{method:"POST",headers:{"content-type":"audio/wav","x-original-sha256":hash},body:new Uint8Array(bytes)});
+  it("rejects staff uploads, packed orders and changed originals before saving",async()=>{
+    expect((await importCopy(upload(wav(new Float32Array(20)),"bad"))).status).toBe(403);
+    mocks.session.mockResolvedValue({role:"admin"});
+    mocks.single.mockResolvedValueOnce({data:{stage:"packed",fulfilment_orders:{data:order}}});
+    expect((await importCopy(upload(wav(new Float32Array(20)),"bad"))).status).toBe(409);
+    expect((await importCopy(upload(wav(new Float32Array(20)),"bad"))).status).toBe(409);
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+  it("only speaker playback sees the verified copy, and changing the original invalidates it",async()=>{
+    const original=Float32Array.from({length:hz},(_,i)=>Math.sin(i*.12)*(.2+.1*Math.sin(i/hz*17)));
+    const mp3=await convertAudioToMp3(Buffer.from(wav(original)));
+    const candidate=wav(original.map(v=>.65*v));
+    mocks.mp3.mockResolvedValue(mp3);
+    mocks.session.mockResolvedValue({role:"admin"});
+    const saved=new Map<string,Blob>();
+    mocks.upload.mockImplementation((path,bytes,options)=>{
+      expect(options.upsert).toBe(false);
+      if(saved.has(path))return {error:{message:"already exists"}};
+      saved.set(path,new Blob([bytes]));return {error:null};
+    });
+    mocks.storage.mockImplementation(path=>({data:saved.get(path)}));
+    mocks.list.mockImplementation((folder,{search})=>({data:saved.has(folder+"/"+search)?[{name:search}]:[]}));
+    const sourceHash=sha(mp3);
+    expect((await importCopy(upload(candidate,sourceHash))).status).toBe(200);
+    expect((await importCopy(upload(candidate,sourceHash))).status).toBe(200);
+    expect((await importCopy(upload(wav(original.map(x=>x*.75)),sourceHash))).status).toBe(409);
+    expect(saved.size).toBe(1);
+    const speaker=()=>productionGET(new Request(request().url+"&speaker=1"));
+    const enhanced=await speaker();
+    expect(enhanced.headers.get("X-Speaker-Copy")).toBe("capcut");
+    expect(Buffer.from(await enhanced.arrayBuffer()).equals(Buffer.from(candidate))).toBe(true);
+    const regular=await productionGET(request());
+    expect(regular.headers.has("X-Speaker-Copy")).toBe(false);
+    expect(Buffer.from(await regular.arrayBuffer()).equals(mp3)).toBe(true);
+    mocks.mp3.mockResolvedValue(Buffer.from("another original"));
+    expect((await speaker()).headers.has("X-Speaker-Copy")).toBe(false);
+  },20000);
+});
 describe("batch MP3 downloads", () => {
   it("converts TikTok video attachment and returns the actual MP3 filename", async () => {
     const response = await GET(request());

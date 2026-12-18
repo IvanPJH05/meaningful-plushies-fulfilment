@@ -17,6 +17,7 @@ export function SpeakerWorkspace({token,archive=false}:{token:string;archive?:bo
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [refresh,setRefresh]=useState(0);
+  const [canImport,setCanImport]=useState(false);
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -40,6 +41,7 @@ export function SpeakerWorkspace({token,archive=false}:{token:string;archive?:bo
           setNotice(rows.length && !archive?"All orders packed. This batch is now in the speaker archive.":"This batch has changed. The list has been updated.");
           setBatches(null);select(null);setOrders(null);return;
         }
+        setCanImport(data.canImport===true);
         setOrders(rows);
       }catch{
         if(!controller.signal.aborted)setError("Could not refresh packing status. Try again.");
@@ -77,7 +79,7 @@ export function SpeakerWorkspace({token,archive=false}:{token:string;archive?:bo
         </span>
         <span className={styles.open}>{t(archive?"Review":"Open batch")} →</span>
       </button>)}
-    </> : orders ? <Recorder key={selected.id} token={token} batch={selected} orders={orders} archive={archive} />
+    </> : orders ? <Recorder key={selected.id} token={token} batch={selected} orders={orders} archive={archive} canImport={canImport} />
       : !error && <p role="status">{t("Loading orders…")}</p>}
   </div>;
 }

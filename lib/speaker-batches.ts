@@ -15,6 +15,7 @@ export type SpeakerBatch = {
 
 export type SpeakerOrder = {
   id: string;
+  file?: string;
   label: string;
   character: string;
   revision: string;

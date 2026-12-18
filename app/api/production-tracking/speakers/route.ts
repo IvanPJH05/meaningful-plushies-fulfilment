@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { context, failure, headers, PairingError } from "@/lib/certificate-cards-server";
 import { isPacked, speakerSummary, type SpeakerBatch, type SpeakerOrder } from "@/lib/speaker-batches";
 import { compactOrderLabel } from "@/lib/table-layout";
+import { voiceBackupFileName } from "@/lib/voice-file-name";
 
 type Item = {
   order_id: string;
@@ -11,7 +12,7 @@ type Item = {
     status: string;
     order_number: string;
     character?: string;
-    salesChannel?: string;
+    salesChannel?: "shopify" | "tiktok";
     setIndicator?: string;
     audioRevision: string;
   } | null;
@@ -19,7 +20,7 @@ type Item = {
 
 export async function GET(request: Request) {
   try {
-    const {client} = await context(request);
+    const {client,session} = await context(request);
     const params = new URL(request.url).searchParams;
     const batch = params.get("batch");
     if (batch) {
@@ -34,13 +35,14 @@ export async function GET(request: Request) {
         const order = item.fulfilment_orders;
         return {
           id: item.order_id,
+          file: voiceBackupFileName({orderNumber:order?.order_number || item.order_id,character:order?.character || "",salesChannel:order?.salesChannel},"mp3"),
           label: compactOrderLabel({...order,orderNumber:order?.order_number || item.order_id}),
           character: order?.character || "",
           revision: order?.audioRevision ?? "",
           packed: isPacked(item),
         };
       });
-      return NextResponse.json({orders},{headers});
+      return NextResponse.json({orders,canImport:session.role==="admin"},{headers});
     }
 
     // Scan past the normal history page limit so even an old unfinished

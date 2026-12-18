@@ -48,6 +48,12 @@
 .actions .primary{min-width:min(100%,320px);font-weight:750}
 .options{padding:16px 20px}
 .options summary{font-weight:600;cursor:pointer}
+.transfer{display:grid;gap:16px;padding:clamp(18px,3vw,32px);border:1px solid #dae4ee;background:#fff;border-radius:20px}
+.transfer>div:not(.toolbar){display:grid;gap:8px;justify-items:start;border-top:1px solid #e4ecf6;padding-top:18px}
+.transfer>div>strong{font-size:18px}
+.transfer>strong{color:#085d55}
+.transfer p{overflow-wrap:anywhere}
+.transfer input[hidden]{display:none}
 .tools{padding-top:16px}
 .tools label{display:flex;align-items:center;gap:8px}
 .tools input{width:20px;height:20px}
