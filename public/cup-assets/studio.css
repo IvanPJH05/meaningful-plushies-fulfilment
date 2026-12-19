@@ -193,3 +193,15 @@ html{background:#fff;-webkit-text-size-adjust:100%;text-size-adjust:100%}
  #device{max-width:none}
  :root{font-size:clamp(16px,min(1.85vw,3.45dvh),38px)}
 }
+@media(orientation:landscape) and (min-aspect-ratio:3/2) and (min-width:960px) and (min-height:541px) and (pointer:coarse){
+ header{min-height:3.125rem}.brand img{height:2rem}
+ main{padding-block:.5rem;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);column-gap:1.2rem}
+ .sectionHead,.liveHead{height:2.5rem}
+ .editor{padding-right:1.25rem;padding-bottom:.5rem}
+ .pairs{margin-top:.625rem}.pair{height:2.75rem}.pair button{font-size:.875rem}
+ .nameArea{display:flex;align-items:center;gap:.75rem;margin-top:.875rem}
+ .nameArea label{margin:0}.nameField{flex:1;height:2.75rem}
+ #board{width:min(100%,calc((100dvh - 15rem)*2.22));margin-inline:auto}
+ .liveGallery{margin-top:.875rem}
+ .saveBar{padding-top:.5rem}
+}
