@@ -30,7 +30,7 @@ function density(rgb:Buffer){
  const metric=Buffer.alloc(21);
  metric.writeUInt32BE(9);metric.write('pHYs',4);metric.writeUInt32BE(12000,8);metric.writeUInt32BE(12000,12);
  metric[16]=1;metric.writeUInt32BE(crc32(metric.subarray(4,17)),17);
- let blocks=[rgb.subarray(0,33),metric];
+ const blocks=[rgb.subarray(0,33),metric];
  for(let n=33;n<rgb.length;){
   const end=n+rgb.readUInt32BE(n)+12;
   if(rgb.toString('ascii',n+4,n+8)!=='pHYs')blocks.push(rgb.subarray(n,end));

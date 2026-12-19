@@ -242,7 +242,8 @@ async function replace(i,list){
   const context=bitmap.getContext('2d');context.imageSmoothingQuality='high';
   context.drawImage(img,0,0,bitmap.width,bitmap.height);
   endNameEdit();const old=copy();state.photos[i]=fresh(bitmap);record(old);draw();
-  toast((i===0?'Left':'Right')+' photo updated. Tap it to crop.')
+  if(!state.photos.every(p=>p.img))toast('Tap the photo to adjust it.');
+  else $('#toast').classList.remove('show')
  }catch{toast('Could not read that photo. Try a JPG or PNG.')}
  finally{URL.revokeObjectURL(url);busy=false;syncSave();swapButtons[i].removeAttribute('aria-busy');historyButtons()}
 }
