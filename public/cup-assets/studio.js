@@ -85,7 +85,7 @@ const ejsBrand=$('#ejsBrand'),art=$('#art'),ctx=art.getContext('2d'),device=$('#
 const isPhone=()=>matchMedia('(orientation: portrait), (max-width: 760px), (max-height: 540px)').matches;
 const W=2000,H=900,FW=546,FH=676;
 const positions=Object.freeze([362,1638]);
-const frontWidth=448;
+
 const getImage=src=>new Promise((ok,no)=>{const img=new Image();img.onload=()=>ok(img);img.onerror=no;img.src=src});
 function canvas(w,h){const cv=document.createElement('canvas');cv.width=w;cv.height=h;return cv}
 function fill(el){el.style.setProperty('--fill',100*(+el.value-el.min)/(el.max-el.min)+'%')}
@@ -180,8 +180,8 @@ function paint(c,showPrompts=false){
   if(showPrompts&&!state.photos[i].img)drawUploadHint(c,i);
   c.restore()
  }
- const height=frontWidth*ejsBrand.naturalHeight/ejsBrand.naturalWidth;
- c.drawImage(ejsBrand,(W-frontWidth)/2,(H-height)/2,frontWidth,height);
+ // Match the fixed 2400 × 1080 print rectangle in lib/ejs-artwork.ts.
+ c.drawImage(ejsBrand,72,84,1120,760,920*W/2400,350*H/1080,560*W/2400,380*H/1080);
  const label=state.name.trim()||(showPrompts?'Your name':'');
  if(label){
   c.fillStyle=state.name.trim()?'#133c2a':'#57705f';c.textBaseline='middle';c.textAlign='center';c.font='700 100px Signature, DM, sans-serif';

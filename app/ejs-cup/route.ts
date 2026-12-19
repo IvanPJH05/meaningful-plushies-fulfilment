@@ -6,15 +6,15 @@ export function GET() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<title>EJS Jewels — Cup Studio</title>
-<link rel="icon" href="/cup-assets/ejs.png">
+<title>EJS Elegant Jewellery Schoole — Cup Studio</title>
+<link rel="icon" href="/cup-assets/ejs-schoole.webp">
 <link rel="stylesheet" href="/cup-assets/fonts.css">
 <link rel="stylesheet" href="/cup-assets/studio.css?v=mobile2">
 </head>
 <body>
 <div id="device">
 <header>
- <div class="brand"><img id="ejsBrand" src="/cup-assets/ejs.png" alt="EJS Jewels"><span>Cup Studio</span></div>
+ <div class="brand"><img id="ejsBrand" src="/cup-assets/ejs-schoole.webp" alt="EJS Elegant Jewellery Schoole"><span>Cup Studio</span></div>
  <div class="push"></div>
  <button type="button" id="fullscreen" class="sq" hidden aria-label="Enter full screen" title="Enter full screen"><i data-icon="expand"></i></button>
  <button class="sq" id="undo" disabled title="Undo" aria-label="Undo"><i data-icon="undo"></i></button>
@@ -71,7 +71,7 @@ export function GET() {
 <input type="file" id="file" accept="image/*" hidden>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/cup-assets/studio.js?v=mobile2"></script>
+<script src="/cup-assets/studio.js?v=schoole1"></script>
 </body></html>
 `, {headers:{
   "Content-Type":"text/html; charset=utf-8",

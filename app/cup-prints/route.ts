@@ -6,12 +6,12 @@ export function GET() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cup prints · Meaningful Plushies Fulfilment</title>
-<link rel="icon" href="/cup-assets/ejs.png">
+<link rel="icon" href="/cup-assets/ejs-schoole.webp">
 <link rel="stylesheet" href="/cup-assets/fonts.css">
 <link rel="stylesheet" href="/cup-assets/prints.css">
 </head>
 <body>
-<header><div class="shell mast"><a href="/" class="back"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Fulfilment</a><div class="brand"><img src="/cup-assets/ejs.png" alt="EJS Jewels"><b>Cup Studio</b></div><a href="/ejs-cup" target="_blank" rel="noopener" class="studio">Customer page <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div></header>
+<header><div class="shell mast"><a href="/" class="back"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Fulfilment</a><div class="brand"><img src="/cup-assets/ejs-schoole.webp" alt="EJS Elegant Jewellery Schoole"><b>Cup Studio</b></div><a href="/ejs-cup" target="_blank" rel="noopener" class="studio">Customer page <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div></header>
 <main class="shell">
  <section id="gate">
  <div class="seal"><svg viewBox="0 0 24 24"><path d="M6 10V7a6 6 0 0 1 12 0v3M4 10h16v11H4zM12 14v3"/></svg></div>
@@ -30,7 +30,7 @@ export function GET() {
     <div class="row summary"><label><input type="checkbox" id="all"> Select this page</label><span id="range"></span></div>
     <div id="cards"></div>
     <div class="blank" id="empty" hidden>
-     <img src="/cup-assets/ejs.png" alt=""><h2 id="emptyTitle">No designs waiting</h2><p id="emptyText">Submitted designs will appear here.</p>
+     <img src="/cup-assets/ejs-schoole.webp" alt=""><h2 id="emptyTitle">No designs waiting</h2><p id="emptyText">Submitted designs will appear here.</p>
      <a href="/ejs-cup" target="_blank" rel="noopener">Open customer page ↗</a>
     </div>
     <div class="row pages" id="pagination" hidden><button id="prev" class="outline">Previous</button><span id="current"></span><button class="outline" id="next">Next</button></div>
@@ -58,7 +58,7 @@ export function GET() {
 </dialog>
 <div id="message" role="status" hidden></div>
 <script src="/cup-assets/a4.js"></script>
-<script src="/cup-assets/prints.js"></script>
+<script src="/cup-assets/prints.js?v=schoole1"></script>
 </body></html>
 `, {headers:{
   "Content-Type":"text/html; charset=utf-8",

@@ -93,7 +93,7 @@ function draw(){
  show();
  const ids=visible.map(r=>r.id).filter(id=>!thumbs.has(id));
  if(ids.length)api('details',{ids}).then(({details})=>{
-  for(const d of details)thumbs.set(d.id,'data:image/jpeg;base64,'+d.thumbnail);
+  for(const d of details)thumbs.set(d.id,'data:image/png;base64,'+d.thumbnail);
   show()
  }).catch(err=>message(err.message));
 }

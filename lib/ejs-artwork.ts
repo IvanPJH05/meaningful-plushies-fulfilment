@@ -38,6 +38,34 @@ function density(rgb:Buffer){
  }
  return Buffer.concat(blocks);
 }
+// Normalise the centre mark for new prints and older saved designs without
+// replacing the private originals. The photo and name rectangles are disjoint.
+const marks=new Map<number,Buffer>();
+async function centreMark(divisor:1|5){
+ const cached=marks.get(divisor);
+ if(cached)return cached;
+ const file=await readFile(process.cwd()+'/public/cup-assets/ejs-schoole.webp');
+ const mark=await sharp(file).extract({left:72,top:84,width:1120,height:760})
+  .resize(560/divisor,380/divisor,{fit:'fill'}).removeAlpha().toColourspace('srgb').raw().toBuffer();
+ marks.set(divisor,mark);
+ return mark;
+}
+
+export async function withCurrentLogo(source:Buffer,divisor:1|5=1){
+ const width=2400/divisor,height=1080/divisor;
+ const {data,info}=await sharp(source,{limitInputPixels:width*height})
+  .toColourspace('srgb').removeAlpha().raw().toBuffer({resolveWithObject:true});
+ if(info.width!==width||info.height!==height||info.channels!==3)throw new Error('Unexpected cup artwork dimensions');
+ const mark=await centreMark(divisor);
+ const rowSize=560/divisor*3;
+ for(let i=0;i<380/divisor;i++){
+  const dest=((350/divisor+i)*width+920/divisor)*3;
+  mark.copy(data,dest,i*rowSize,(i+1)*rowSize);
+ }
+ const png=await sharp(data,{raw:{width,height,channels:3}}).png({palette:false,progressive:false}).toBuffer();
+ return divisor===1?density(png):png;
+}
+
 let template: Buffer|undefined;
 export async function render(data:Design) {
  validate(data);
@@ -45,7 +73,7 @@ export async function render(data:Design) {
  try {
   parts=await Promise.all([decode(data.photos[0],660,816,frame),decode(data.photos[1],660,816,mirroredFrame),decode(data.lettering,680,240)]);
  }catch{throw new Invalid('Check that your name and both photos are visible, then try again.')}
- template??=await readFile(process.cwd()+'/lib/ejs-cup-template.png');
+ template??=await withCurrentLogo(await readFile(process.cwd()+'/lib/ejs-cup-template.png'));
  const rgb=await sharp(template).composite([
   {input:parts[0],left:104,top:132},{input:parts[1],left:1636,top:132},{input:parts[2],left:860,top:750}
  ]).removeAlpha().raw().toBuffer({resolveWithObject:true});

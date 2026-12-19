@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
-import {Invalid,render,validate} from '@/lib/ejs-artwork';
+import {Invalid,render,validate,withCurrentLogo} from '@/lib/ejs-artwork';
 import {isDashboardAdmin} from '@/lib/manual-order-intakes';
 
 export const runtime='nodejs';
@@ -75,7 +75,8 @@ async function serve(req:Request){
    if(!valid(id))return error(400,'Invalid reference.');
    const result=await client.storage.from(bucket).download(id+'.png');
    if(result.error||!result.data)return error(404,'Design unavailable. Refresh your queue.');
-   return new Response(result.data,{headers:{...headers,'Content-Type':'image/png','Content-Disposition':'inline; filename="'+reference(id)+'-20x9cm.png"'}});
+   const png=await withCurrentLogo(Buffer.from(await result.data.arrayBuffer()));
+   return new Response(new Uint8Array(png),{headers:{...headers,'Content-Type':'image/png','Content-Disposition':'inline; filename="'+reference(id)+'-20x9cm.png"'}});
   }
   if(post){
    const data=await req.json().catch(()=>null),ids=data?.ids;
@@ -83,7 +84,11 @@ async function serve(req:Request){
    if(action==='details'){
     const result=await client.from(table).select('id,thumbnail').in('id',ids);
     if(result.error)throw result.error;
-    return json({details:result.data});
+    const details=await Promise.all(result.data.map(async row=>({
+     id:row.id,
+     thumbnail:(await withCurrentLogo(Buffer.from(row.thumbnail,'base64'),5)).toString('base64')
+    })));
+    return json({details});
    }
    if(action==='status'&&typeof data.printed==='boolean'){
     const result=await client.from(table).update({printed_at:data.printed?new Date().toISOString():null}).in('id',ids);
