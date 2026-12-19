@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
-import {Invalid,render,validate,withCurrentLogo} from '@/lib/ejs-artwork';
+import {Invalid,render,validate,printArtwork} from '@/lib/ejs-artwork';
 import {isDashboardAdmin} from '@/lib/manual-order-intakes';
 
 export const runtime='nodejs';
@@ -73,20 +73,24 @@ async function serve(req:Request){
   if(!post&&action==='image'){
    const id=url.searchParams.get('id');
    if(!valid(id))return error(400,'Invalid reference.');
-   const result=await client.storage.from(bucket).download(id+'.png');
-   if(result.error||!result.data)return error(404,'Design unavailable. Refresh your queue.');
-   const png=await withCurrentLogo(Buffer.from(await result.data.arrayBuffer()));
+   const [result,record]=await Promise.all([
+    client.storage.from(bucket).download(id+'.png'),
+    client.from(table).select('lettering_override').in('id',[id])
+   ]);
+   if(record.error)throw record.error;
+   if(result.error||!result.data||!record.data?.length)return error(404,'Design unavailable. Refresh your queue.');
+   const png=await printArtwork(Buffer.from(await result.data.arrayBuffer()),1,record.data[0].lettering_override);
    return new Response(new Uint8Array(png),{headers:{...headers,'Content-Type':'image/png','Content-Disposition':'inline; filename="'+reference(id)+'-20x9cm.png"'}});
   }
   if(post){
    const data=await req.json().catch(()=>null),ids=data?.ids;
    if(!Array.isArray(ids)||ids.length<1||ids.length>12||!ids.every(valid))return error(400,'Select valid designs.');
    if(action==='details'){
-    const result=await client.from(table).select('id,thumbnail').in('id',ids);
+    const result=await client.from(table).select('id,thumbnail,lettering_override').in('id',ids);
     if(result.error)throw result.error;
     const details=await Promise.all(result.data.map(async row=>({
      id:row.id,
-     thumbnail:(await withCurrentLogo(Buffer.from(row.thumbnail,'base64'),5)).toString('base64')
+     thumbnail:(await printArtwork(Buffer.from(row.thumbnail,'base64'),5,row.lettering_override)).toString('base64')
     })));
     return json({details});
    }

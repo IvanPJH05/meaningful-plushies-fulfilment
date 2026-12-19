@@ -51,7 +51,9 @@ async function centreMark(divisor:1|5){
  return mark;
 }
 
-export async function withCurrentLogo(source:Buffer,divisor:1|5=1){
+// A spelling correction uses the exact same 680 x 240 lettering crop as a new
+// design. Only the private queue can supply a replacement for an existing print.
+export async function printArtwork(source:Buffer,divisor:1|5=1,lettering?:string|null){
  const width=2400/divisor,height=1080/divisor;
  const {data,info}=await sharp(source,{limitInputPixels:width*height})
   .toColourspace('srgb').removeAlpha().raw().toBuffer({resolveWithObject:true});
@@ -61,6 +63,15 @@ export async function withCurrentLogo(source:Buffer,divisor:1|5=1){
  for(let i=0;i<380/divisor;i++){
   const dest=((350/divisor+i)*width+920/divisor)*3;
   mark.copy(data,dest,i*rowSize,(i+1)*rowSize);
+ }
+ if(lettering){
+  const label=await decode(lettering,680,240);
+  const pixels=await sharp(label).resize(680/divisor,240/divisor).removeAlpha().raw().toBuffer();
+  const stride=680/divisor*3;
+  for(let i=0;i<240/divisor;i++){
+   const dest=((750/divisor+i)*width+860/divisor)*3;
+   pixels.copy(data,dest,i*stride,(i+1)*stride);
+  }
  }
  const png=await sharp(data,{raw:{width,height,channels:3}}).png({palette:false,progressive:false}).toBuffer();
  return divisor===1?density(png):png;
@@ -73,7 +84,7 @@ export async function render(data:Design) {
  try {
   parts=await Promise.all([decode(data.photos[0],660,816,frame),decode(data.photos[1],660,816,mirroredFrame),decode(data.lettering,680,240)]);
  }catch{throw new Invalid('Check that your name and both photos are visible, then try again.')}
- template??=await withCurrentLogo(await readFile(process.cwd()+'/lib/ejs-cup-template.png'));
+ template??=await printArtwork(await readFile(process.cwd()+'/lib/ejs-cup-template.png'));
  const rgb=await sharp(template).composite([
   {input:parts[0],left:104,top:132},{input:parts[1],left:1636,top:132},{input:parts[2],left:860,top:750}
  ]).removeAlpha().raw().toBuffer({resolveWithObject:true});

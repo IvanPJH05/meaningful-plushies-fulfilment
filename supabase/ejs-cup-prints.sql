@@ -3,6 +3,7 @@ create table public.ejs_cup_prints (
   id text primary key check (id ~ '^[0-9a-f]{40}$'),
   name text not null check (length(trim(name)) between 1 and 90),
   thumbnail text not null check (length(thumbnail) between 10 and 250000),
+  lettering_override text check (length(lettering_override) between 10 and 250000),
   created_at timestamptz not null default now(),
   printed_at timestamptz
 );
