@@ -221,31 +221,97 @@ $('#clearName').onclick=()=>{
  const old=copy();nameField.value='';state.name='';record(old);draw();nameField.focus()
 };
 const swapButtons=$$('[data-swap]');
-let targetIndex=null;
-function choose(i){
- if(!ready||busy||modal.open||!Number.isInteger(i)||i<0||i>1)return;
+let targetIndex=null,openingPhoto='';
+function choose(i,browse=false){
+ if(sent||!ready||busy||modal.open||!Number.isInteger(i)||i<0||i>1)return;
+ // Keep the phone's normal gallery for photo buttons. Browse files also
+ // reaches pictures that the OS does not recognise as images.
+ if(browse)files.removeAttribute('accept');else files.accept='image/*';
  targetIndex=i;files.value='';files.click()
+}
+$('#browse').onclick=()=>{
+ if(sent||busy||modal.open||!ready||dragging)return;
+ show('Browse files','<p>Choose a frame, then select a picture from your files.</p>',
+  button('browse-left','Left photo',null,'Left photo','btn')+button('browse-right','Right photo',null,'Right photo','btn'));
+ for(const [i,side] of ['left','right'].entries()){
+  modal.querySelector('[data-action="browse-'+side+'"]').onclick=()=>{modal.close();choose(i,true)}
+ }
+};
+function fitPhoto(img,w,h){
+ if(!w||!h)throw Error('decode');
+ const k=Math.min(1,2300/Math.max(w,h));
+ const bitmap=canvas(Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)));
+ const context=bitmap.getContext('2d');
+ context.imageSmoothingQuality='high';
+ context.drawImage(img,0,0,bitmap.width,bitmap.height);
+ // Only retain readable pixels in the print canvas.
+ context.getImageData(0,0,1,1);
+ return bitmap
+}
+async function convertPhoto(file){
+ if(file.size>128*1024*1024)throw Error('size');
+ const worker=new Worker('/cup-assets/photo-worker.js?v=1');
+ let expiry,result;
+ try{
+  result=await new Promise((resolve,reject)=>{
+   expiry=setTimeout(()=>reject(Error('timeout')),75000);
+   worker.onmessage=e=>resolve(e.data);
+   worker.onerror=()=>reject(Error('network'));
+   worker.onmessageerror=()=>reject(Error('decode'));
+   worker.postMessage(file)
+  });
+ }finally{clearTimeout(expiry);worker.terminate()}
+ if(result.error)throw Error(result.error);
+ const {width,height,data}=result;
+ const pixels=new ImageData(new Uint8ClampedArray(data.buffer,data.byteOffset,data.byteLength),width,height);
+ const k=Math.min(1,2300/Math.max(width,height));
+ if(k<1&&typeof createImageBitmap==='function'){
+  const bitmap=await createImageBitmap(pixels,{resizeWidth:Math.max(1,Math.round(width*k)),resizeHeight:Math.max(1,Math.round(height*k)),resizeQuality:'high'});
+  try{return fitPhoto(bitmap,bitmap.width,bitmap.height)}finally{bitmap.close()}
+ }
+ const original=canvas(width,height);
+ original.getContext('2d').putImageData(pixels,0,0);
+ if(k===1)return original;
+ try{return fitPhoto(original,width,height)}finally{original.width=0}
+}
+async function openPhoto(file){
+ if(!file.size)throw Error('empty');
+ // Let the browser sniff the bytes, including unlabelled downloads and JFIF.
+ const url=URL.createObjectURL(file);
+ try{
+  const img=await getImage(url);
+  return fitPhoto(img,img.naturalWidth,img.naturalHeight)
+ }catch{
+  // Many mobile browsers cannot natively open HEIC, TIFF or camera files.
+ }finally{URL.revokeObjectURL(url)}
+ const head=String.fromCharCode(...new Uint8Array(await file.slice(0,64).arrayBuffer()));
+ if(/^%PDF-|^PK\x03\x04|^\s*(?:<!doctype html|<html)/i.test(head) ||
+    (/^(video|audio)\//i.test(file.type)&&!/heic|heix|hevc|hevx|mif1|msf1|avif|avis/.test(head)))throw Error('type');
+ return convertPhoto(file)
 }
 async function replace(i,list){
  if(sent||!ready||busy||modal.open||dragging||!Number.isInteger(i)||i<0||i>1||!list?.length)return;
  const file=list[0];
  if(list.length!==1){toast('Choose one photo for this frame.');return}
- if(!/^image\/(jpeg|png|webp|heic|heif|avif|gif|bmp)$/i.test(file.type)&&!(!file.type&&/\.(jpe?g|png|webp|heic|heif|avif|gif|bmp)$/i.test(file.name))){
-  toast('Choose a photo such as a JPG or PNG.');return
- }
+ const label=swapButtons[i].querySelector('span'),previous=label.textContent;
+ openingPhoto='Opening your '+(i?'right':'left')+' photo…';
  endNameEdit();busy=true;syncSave();historyButtons();swapButtons[i].setAttribute('aria-busy','true');
- const url=URL.createObjectURL(file);
+ label.textContent='Opening…';
+ problem.hidden=true;
  try{
-  const img=await getImage(url);
-  const k=Math.min(1,2300/Math.max(img.naturalWidth,img.naturalHeight));
-  const bitmap=canvas(Math.max(1,Math.round(img.naturalWidth*k)),Math.max(1,Math.round(img.naturalHeight*k)));
-  const context=bitmap.getContext('2d');context.imageSmoothingQuality='high';
-  context.drawImage(img,0,0,bitmap.width,bitmap.height);
+  const bitmap=await openPhoto(file);
   endNameEdit();const old=copy();state.photos[i]=fresh(bitmap);record(old);draw();
   if(!state.photos.every(p=>p.img))toast('Tap the photo to adjust it.');
   else $('#toast').classList.remove('show')
- }catch{toast('Could not read that photo. Try a JPG or PNG.')}
- finally{URL.revokeObjectURL(url);busy=false;syncSave();swapButtons[i].removeAttribute('aria-busy');historyButtons()}
+ }catch(err){
+  const messages={type:'Choose a picture from your photos or files.',empty:'This file is empty. Please download the photo again.',
+   size:'This photo is too large to open. Try a smaller copy.',network:'Couldn’t load the photo converter. Check your connection and try again.',
+   timeout:'This photo is taking too long to open. Try again or choose a smaller copy.'};
+  toast(messages[err.message]||'Couldn’t open this photo. Try a different copy or a screenshot.')
+ }finally{
+  if(label.textContent==='Opening…')label.textContent=previous;
+  openingPhoto='';busy=false;syncSave();swapButtons[i].removeAttribute('aria-busy');historyButtons()
+ }
 }
 files.onchange=()=>{const i=targetIndex;targetIndex=null;replace(i,files.files)};
 swapButtons.forEach((el,i)=>el.onclick=()=>choose(i));
@@ -369,6 +435,7 @@ if(document.fullscreenEnabled && document.documentElement.requestFullscreen){
 async function start(){
  await Promise.all([ejsBrand.decode(),document.fonts.load('700 96px Signature'),document.fonts.load('700 20px DM')]);
  ready=true;nameBefore=null;draw();
+ $('#browse').disabled=false;
  swapButtons.forEach(el=>el.disabled=false)
 }
 function boot(){start().catch(()=>toast('The template could not load. Please refresh the page.'))}
@@ -517,6 +584,7 @@ function syncSave(){
  const n=state.photos.filter(p=>p.img).length, named=validName(state.name);
  saveButton.disabled=!ready||busy||n!==2||!named||!!sent;
  if(sent)return;
+ if(openingPhoto){guide.textContent=openingPhoto;return}
  const missing=[n===0?'both photos':n===1?'the other photo':'',!named?'your name':''].filter(Boolean);
  guide.textContent=missing.length?'Add '+missing.join(' and ')+' to continue.':'Saving sends your design to EJS for printing.';
 }

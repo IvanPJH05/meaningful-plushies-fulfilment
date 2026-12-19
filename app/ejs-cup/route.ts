@@ -24,6 +24,8 @@ export function GET() {
  <section class="editor" aria-labelledby="wrapTitle">
   <div class="line sectionHead">
    <h1 id="wrapTitle">Your design</h1>
+   <div class="push"></div>
+   <button id="browse" style="font-size:.82rem;text-decoration:underline;text-underline-offset:.18rem;color:#235038;height:100%;margin-right:1rem" disabled>Browse files</button>
    <span class="dimensions" title="Fixed white print area"><i data-icon="lock"></i>20 × 9 cm</span>
   </div>
   <div id="board">
@@ -71,7 +73,7 @@ export function GET() {
 <input type="file" id="file" accept="image/*" hidden>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/cup-assets/studio.js?v=schoole1"></script>
+<script src="/cup-assets/studio.js?v=photos1"></script>
 </body></html>
 `, {headers:{
   "Content-Type":"text/html; charset=utf-8",
