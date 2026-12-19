@@ -2,9 +2,9 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)], clamp=(x,a,b)=>Math.max(a,Math.min(x,b)),rad=a=>a*Math.PI/180, deg=a=>a*180/Math.PI, wrap=a=>a>180?a-360:a< -180?a+360:a, esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const PAPER='#ffffff';
 const paths={
+expand:"M14 4H20V10 M20 4L13.5 10.5 M10 20H4V14 M4 20L10.5 13.5",
+shrink:"M20 10H14V4 M14 10L21 3 M4 14H10V20 M10 14L3 21",
 upload:"M12 15V3M7 8L12 3L17 8M3 15V19Q3 21 5 21H19Q21 21 21 19V15",
-phone:"M7 2H17Q19 2 19 4V20Q19 22 17 22H7Q5 22 5 20V4Q5 2 7 2M10.5 19H13.5",
-desktop:"M4 3H20Q22 3 22 5V15Q22 17 20 17H4Q2 17 2 15V5Q2 3 4 3ZM12 17V21M7 21H17",
 lock:"M6 10H18Q20 10 20 12V19Q20 21 18 21H6Q4 21 4 19V12Q4 10 6 10ZM7 10V7A5 5 0 0 1 17 7V10M12 14V17",
 
 undo:"M9 5 3 11 9 17 M4 11H14C18 11 21 13 21 19",
@@ -82,7 +82,7 @@ function necklace(c){
  c.restore()
 }
 const ejsBrand=$('#ejsBrand'),art=$('#art'),ctx=art.getContext('2d'),device=$('#device'),modal=$('#modal'),files=$('#file'),nameField=$('#name');
-const isPhone=()=>device.clientWidth<760;
+const isPhone=()=>matchMedia('(orientation: portrait), (max-width: 760px), (max-height: 540px)').matches;
 const W=2000,H=900,FW=546,FH=676;
 const positions=Object.freeze([362,1638]);
 const frontWidth=448;
@@ -348,8 +348,24 @@ document.addEventListener('keydown',e=>{
  const k=e.key.toLowerCase();
  if((e.ctrlKey||e.metaKey)&&['z','y'].includes(k)){e.preventDefault();restore(k==='z'&&!e.shiftKey)}
 });
-$('#desktop').onclick=()=>document.body.classList.remove('mock');
-$('#phone').onclick=()=>document.body.classList.add('mock');
+// The editor already fills the viewport. Hiding browser controls requires a tap.
+const fullscreen=$('#fullscreen');
+if(document.fullscreenEnabled && document.documentElement.requestFullscreen){
+ fullscreen.hidden=false;
+ const updateFullscreen=()=>{
+  const active=!!document.fullscreenElement;
+  fullscreen.title=active?'Exit full screen':'Enter full screen';
+  fullscreen.setAttribute('aria-label',fullscreen.title);
+  fullscreen.querySelector('i').innerHTML=icon(active?'shrink':'expand')
+ };
+ fullscreen.onclick=async()=>{
+  try{
+   if(document.fullscreenElement)await document.exitFullscreen();
+   else await document.documentElement.requestFullscreen();
+  }catch{toast('Full screen is unavailable in this browser.')}
+ };
+ document.addEventListener('fullscreenchange',updateFullscreen);
+}
 async function start(){
  await Promise.all([ejsBrand.decode(),document.fonts.load('700 96px Signature'),document.fonts.load('700 20px DM')]);
  ready=true;nameBefore=null;draw();

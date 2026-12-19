@@ -9,15 +9,14 @@ export function GET() {
 <title>EJS Jewels — Cup Studio</title>
 <link rel="icon" href="/cup-assets/ejs.png">
 <link rel="stylesheet" href="/cup-assets/fonts.css">
-<link rel="stylesheet" href="/cup-assets/studio.css">
+<link rel="stylesheet" href="/cup-assets/studio.css?v=mobile2">
 </head>
 <body>
-<button id="desktop" class="btn" aria-label="Switch to desktop view"><i data-icon="desktop"></i>Desktop view</button>
 <div id="device">
 <header>
  <div class="brand"><img id="ejsBrand" src="/cup-assets/ejs.png" alt="EJS Jewels"><span>Cup Studio</span></div>
  <div class="push"></div>
- <button id="phone" class="btn" aria-label="Switch to mobile view"><i data-icon="phone"></i>Mobile view</button>
+ <button type="button" id="fullscreen" class="sq" hidden aria-label="Enter full screen" title="Enter full screen"><i data-icon="expand"></i></button>
  <button class="sq" id="undo" disabled title="Undo" aria-label="Undo"><i data-icon="undo"></i></button>
  <button class="sq" id="redo" disabled title="Redo" aria-label="Redo"><i data-icon="redo"></i></button>
 </header>
@@ -72,7 +71,7 @@ export function GET() {
 <input type="file" id="file" accept="image/*" hidden>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/cup-assets/studio.js"></script>
+<script src="/cup-assets/studio.js?v=mobile2"></script>
 </body></html>
 `, {headers:{
   "Content-Type":"text/html; charset=utf-8",
