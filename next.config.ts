@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(__dirname),
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
+    "/api/shirt-customisation": ["./public/shirt-test/assets/meaningful-plushies-logo.webp"],
     "/api/ejs-cup": ["./lib/ejs-cup-template.png", "./public/cup-assets/ejs-schoole.webp"],
     "/closer-proxy/customise-billy{,/**}": ["./public/billy-customise/**/*"],
     "/closer-proxy/shirt-test{,/**}": ["./public/shirt-test/**/*"],

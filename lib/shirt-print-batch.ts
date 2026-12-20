@@ -1,4 +1,7 @@
 import { degrees, PDFDocument, PrintScaling, rgb, StandardFonts } from "pdf-lib";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
 
 const points = (mm: number) => mm * 72 / 25.4;
 export const shirtTransfer = { width: 164, height: 80, gutter: 7 };
@@ -35,6 +38,7 @@ export async function createShirtBatchPdf(items: ShirtBatchItem[], paper: ShirtP
   pdf.setTitle(`Shirt customisation test batch · ${paper}`);
   pdf.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
   const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const logo = await pdf.embedPng(await sharp(await readFile(path.join(process.cwd(), "public/shirt-test/assets/meaningful-plushies-logo.webp"))).rotate(90).png().toBuffer());
   const { width, height, slots } = shirtPageLayout(paper);
   for (let index = 0; index < items.length; index += slots.length) {
     const page = pdf.addPage([points(width), points(height)]);
@@ -47,8 +51,27 @@ export async function createShirtBatchPdf(items: ShirtBatchItem[], paper: ShirtP
         start: map(x1, y1), end: map(x2, y2), thickness: points(.25), color: rgb(0, 0, 0),
       });
       const image = await pdf.embedJpg(item.artwork);
+      if (image.width !== Math.round(shirtTransfer.width * 300 / 25.4) || image.height !== Math.round(shirtTransfer.height * 300 / 25.4)) {
+        throw new Error("This saved shirt uses an unsupported print layout. Review it before replacing its logo.");
+      }
       page.drawImage(image, {
         ...map(7, 87), width: points(shirtTransfer.width), height: points(shirtTransfer.height),
+        rotate: degrees(slot.rotated ? -90 : 0),
+      });
+      // Replace only the fixed back-logo area at print time. The saved customer
+      // artwork and embedded JPEG remain unchanged, including photos and text.
+      const logoWidth = 30.4 * 265 / 900, logoHeight = 30.4;
+      const logoLeft = 7 + 69 - 80 * .135 - logoWidth / 2;
+      const logoTop = 7 + 40 - logoHeight / 2;
+      const pad = .3;
+      page.drawRectangle({
+        ...map(logoLeft-pad, logoTop+logoHeight+pad),
+        width: points(logoWidth+2*pad), height: points(logoHeight+2*pad),
+        rotate: degrees(slot.rotated ? -90 : 0), color: rgb(1,1,1),
+      });
+      page.drawImage(logo, {
+        ...map(logoLeft, logoTop+logoHeight),
+        width: points(logoWidth), height: points(logoHeight),
         rotate: degrees(slot.rotated ? -90 : 0),
       });
       for (const x of [7, 76, 86, 171]) {
