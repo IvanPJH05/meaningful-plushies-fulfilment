@@ -6,7 +6,8 @@ const endpoint = "/api/shirt-customisation";
 const capacity = { A4: 3, A1: 27 };
 const characters: Record<string, string> = { tootsie: "Tootsie", dinosaur: "Billy", hunnie: "Hunnie", "dragon-warrior": "Dragon Warrior" };
 type Paper = keyof typeof capacity;
-type Submission = { id: string; reference: string; character: string; submittedAt: string };
+type Submission = { id: string; reference: string; character: string; submittedAt: string;orderId:string;orderNumber:string;plushName:string;creatorName:string;creatorUsername:string;linkStatus:"linked"|"awaiting_order"|"review"|"test" };
+const canPrint=(item:Submission)=>item.linkStatus==="linked"||item.linkStatus==="test";
 
 async function check(response: Response) {
   if (!response.ok) {
@@ -39,6 +40,7 @@ export function ShirtCustomisationWorkspace({ token }: { token: string }) {
         setSubmissions(data.submissions);
         setNext(data.next ?? undefined);
         setSelected([]);
+        setPdf(undefined);
       }).catch(error => {
         if (!controller.signal.aborted) {
           setSubmissions([]);
@@ -101,14 +103,14 @@ export function ShirtCustomisationWorkspace({ token }: { token: string }) {
       </div>}
     </div>
     <div className="shirt-workspace-panel">
-      <div><h2>Shirt print queue</h2><p>Select up to 54 designs. Print at 100% / Actual Size.</p></div>
+      <div><h2>Shirt orders &amp; print queue</h2><p>VIP shirts link to confirmed orders using their creator sample code. Order numbers print in the cutting margin. Select up to 54 designs and print at 100% / Actual Size.</p></div>
       <button type="button" className="button secondary" disabled={busy} onClick={() => { setPage([]); setRefresh(value => value + 1); }}>Refresh queue</button>
       <div className="shirt-workspace-actions">
         <label>Paper <select value={paper} disabled={busy} onChange={event => setPaper(event.target.value as Paper)}>
           <option value="A4">A4 · 3 per sheet</option><option value="A1">A1 · 27 per sheet</option>
         </select></label>
         <button type="button" className="button secondary" disabled={busy || !submissions.length} onClick={() => {
-          const first = submissions.slice(0, capacity[paper]).map(item => item.id);
+          const first = submissions.filter(canPrint).slice(0, capacity[paper]).map(item => item.id);
           setSelected(first);
         }}>Select one sheet</button>
         <button type="button" className="button primary" disabled={busy || !selected.length} onClick={generatePdf}>
@@ -116,17 +118,21 @@ export function ShirtCustomisationWorkspace({ token }: { token: string }) {
         </button>
       </div>
       <table className="shirt-workspace-table">
-        <thead><tr><th>Select</th><th>Reference</th><th>Character</th><th>Received</th></tr></thead>
+        <thead><tr><th>Select</th><th>Order</th><th>Plushie</th><th>Creator</th><th>Shirt reference</th><th>Character</th><th>Received</th></tr></thead>
         <tbody>{submissions.map(item => <tr key={item.id}>
-          <td><input type="checkbox" aria-label={`Select ${item.reference}`} disabled={busy || selected.length >= 54 && !selected.includes(item.id)}
+          <td><input type="checkbox" aria-label={`Select ${item.reference}`} disabled={busy || !canPrint(item) || selected.length >= 54 && !selected.includes(item.id)}
             checked={selected.includes(item.id)} onChange={event => {
               const checked = event.currentTarget.checked;
               setSelected(current => checked ? [...current, item.id] : current.filter(id => id !== item.id));
             }} /></td>
-          <td>{item.reference}</td><td>{characters[item.character]}</td>
+          <td>{item.orderNumber?<strong>#{item.orderNumber.replace(/^#/,"")}</strong>:item.linkStatus==="awaiting_order"?"Awaiting order":item.linkStatus==="review"?"Order link needs review":"Test design"}</td>
+          <td>{item.plushName||"—"}</td>
+          <td>{item.creatorName&&<div>{item.creatorName}</div>}{item.creatorUsername&&<div>@{item.creatorUsername.replace(/^@/,"")}</div>}{!item.creatorName&&!item.creatorUsername&&"—"}</td>
+          <td title={item.orderId?"Order item: MPI-"+item.orderId:undefined}>{item.reference}</td><td>{characters[item.character]}</td>
           <td>{new Intl.DateTimeFormat("en-MY", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kuala_Lumpur" }).format(new Date(item.submittedAt))}</td>
         </tr>)}</tbody>
       </table>
+      {submissions.some(item=>!canPrint(item))&&<p>VIP designs awaiting an order or needing a link review cannot be printed until their order is confirmed.</p>}
       {!submissions.length && <p>{busy ? "Loading shirt designs…" : "No test designs on this page yet."}</p>}
       {(cursor || next) && <div className="shirt-workspace-actions">
         <button type="button" className="button secondary" disabled={busy || !cursor} onClick={() => setPage(value => value.slice(0, -1))}>Newer designs</button>

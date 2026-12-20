@@ -9,10 +9,15 @@ const tileWidth = shirtTransfer.width + shirtTransfer.gutter * 2;
 const tileHeight = shirtTransfer.height + shirtTransfer.gutter * 2;
 export const shirtBatchSizes = { A4: 3, A1: 27 } as const;
 export type ShirtPaper = keyof typeof shirtBatchSizes;
-export type ShirtBatchItem = { id: string; artwork: Uint8Array; creator?: boolean };
+export type ShirtBatchItem = { id: string; artwork: Uint8Array; creator?: boolean; orderNumber?:string };
 
 export function shirtTestReference(id: string, creator = false) {
   return `${creator ? "VIP" : "TEST"}-${id.slice(0, 12).replaceAll("-", "").toUpperCase()}`;
+}
+export function shirtPrintReference(item:Pick<ShirtBatchItem,"id"|"creator"|"orderNumber">){
+  const reference=shirtTestReference(item.id,item.creator);
+  const order=item.orderNumber?.trim().replace(/^#/,"");
+  return order?`ORDER #${order.replace(/[^\x20-\x7e]/g,"?")} | ${reference}`:reference;
 }
 
 export function shirtPageLayout(paper: ShirtPaper) {
@@ -82,8 +87,8 @@ export async function createShirtBatchPdf(items: ShirtBatchItem[], paper: ShirtP
         line(2, y, 5, y);
         line(173, y, 176, y);
       }
-      const reference = shirtTestReference(item.id, item.creator);
-      const referenceSize = points(3.5);
+      const reference = shirtPrintReference(item);
+      const referenceSize = Math.min(points(3.5),points(76)/font.widthOfTextAtSize(reference,1));
       const mmPerPoint = 25.4 / 72;
       const referenceWidth = font.widthOfTextAtSize(reference, referenceSize) * mmPerPoint;
       const referenceHeight = font.heightAtSize(referenceSize, { descender: false }) * mmPerPoint;
