@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { prepareQueuedShirtArtwork } from "@/lib/shirt-queue-artwork";
 import { createShirtBatchPdf, shirtTestReference } from "@/lib/shirt-print-batch";
+import { mobileServiceClient } from "@/lib/mobile-api";
 import { prisma } from "@/src/infrastructure/database/prisma";
 
 export const runtime = "nodejs";
@@ -13,12 +14,17 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const fail = (error: string, status: number) => json({ error }, status);
 type ShirtOrderRow = {id:string;character:string;created_at:Date;creator:boolean;username:string|null;creator_name:string|null;order_id:string|null;order_number:string|null;plush_name:string|null;match_count:number;artwork:Uint8Array};
-const linkedColumns=Prisma.sql`s.id,s.character,s.created_at,s.invite_hash like 'creator-vip:%' as creator,
- v.username,v.name as creator_name,o.id as order_id,o.order_number,o.data->>'plushName' as plush_name,
- case when s.fulfilment_order_id is null and v.id is not null then
- (select count(*)::int from internal.vip_shirt_order_candidates(s.id)) else 0 end as match_count`;
-const linkedJoins=Prisma.sql`left join public.creator_vip_invites v on s.id=v.id and s.invite_hash='creator-vip:'||v.id::text
- left join public.fulfilment_orders o on o.id=s.fulfilment_order_id`;
+async function enrichShirtOrders<T extends {id:string}>(rows:T[]) {
+  if (!rows.length) return [] as (T & ShirtOrderRow)[];
+  const {data,error}=await mobileServiceClient().rpc("vip_shirt_order_details",{p_ids:rows.map(row=>row.id)});
+  if(error) throw error;
+  const details=new Map((data as (ShirtOrderRow & {submission_id:string})[]).map(row=>[row.submission_id,row]));
+  return rows.map(row=>{
+    const detail=details.get(row.id);
+    if(!detail) throw new Error("Shirt order details missing");
+    return {...row,...detail};
+  });
+}
 
 async function hasStaffSession(request: NextRequest) {
   const token = request.headers.get("x-dashboard-session") || "";
@@ -79,12 +85,11 @@ export async function GET(request: NextRequest) {
     if (!await hasStaffSession(request)) return fail("Fulfilment sign-in required.", 403);
     const before = request.nextUrl.searchParams.get("before");
     if (before && !uuid.test(before)) return fail("Invalid page cursor.", 400);
-    await prisma.$queryRaw(Prisma.sql`select public.refresh_vip_shirt_order_links()`);
-    const rows = await prisma.$queryRaw<ShirtOrderRow[]>(Prisma.sql`
-      select ${linkedColumns} from public.shirt_test_submissions s ${linkedJoins}
+    const rows = await enrichShirtOrders(await prisma.$queryRaw<ShirtOrderRow[]>(Prisma.sql`
+      select s.id,s.character,s.created_at,s.invite_hash like 'creator-vip:%' as creator from public.shirt_test_submissions s
       ${before ? Prisma.sql`where (s.created_at,s.id) < (select created_at,id from public.shirt_test_submissions where id = ${before}::uuid)` : Prisma.empty}
       order by s.created_at desc,s.id desc limit 101
-    `);
+    `));
     return json({ submissions: rows.slice(0, 100).map(row => ({
       id: row.id, character: row.character, submittedAt: row.created_at, reference: shirtTestReference(row.id, row.creator),
       orderId:row.order_id||"",orderNumber:row.order_number||"",plushName:row.plush_name||"",
@@ -114,11 +119,10 @@ export async function POST(request: NextRequest) {
       !ids.every(id => typeof id === "string" && uuid.test(id)) || new Set(ids).size !== ids.length) {
       return fail("Choose A4 or A1 and select between 1 and 54 different designs.", 400);
     }
-    await prisma.$queryRaw(Prisma.sql`select public.refresh_vip_shirt_order_links()`);
-    const rows = await prisma.$queryRaw<ShirtOrderRow[]>(Prisma.sql`
-      select ${linkedColumns},s.artwork from public.shirt_test_submissions s ${linkedJoins}
+    const rows = await enrichShirtOrders(await prisma.$queryRaw<ShirtOrderRow[]>(Prisma.sql`
+      select s.id,s.character,s.created_at,s.invite_hash like 'creator-vip:%' as creator,s.artwork from public.shirt_test_submissions s
       where s.id in (${Prisma.join(ids.map(id => Prisma.sql`${id}::uuid`))})
-    `);
+    `));
     const byId = new Map(rows.map(row => [row.id, row]));
     if (ids.some(id => !byId.has(id))) return fail("One or more designs could not be found.", 404);
     if(rows.some(row=>row.creator&&!row.order_id))return fail("A selected VIP shirt has no verified order link. Confirm its order before printing.",409);
