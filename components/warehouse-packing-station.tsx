@@ -111,7 +111,11 @@ export function WarehousePackingStation({token,onSaved}:{token:string;onSaved:()
  async function finish(s:Session,_verifiedAt:number){
   if(session.current!==s||!s.item||!s.paired||!s.shipping||s.finishing||s.cancelled)return;
   const expected=trackingCode(s.item.order.trackingNumber);
-  if(!expected||trackingCode(s.shipping)!==expected){s.shipping="";publish(s);problem(expected?"Wrong shipping label. Scan the label matching this order.":"This order has no tracking number. Save its tracking number before scanning the shipping label.");queueMicrotask(()=>scanCallbacks.current.drain());return;}
+  if(!expected||trackingCode(s.shipping)!==expected){
+   s.shipping="";publish(s);setMessage("");
+   problem(expected?"Wrong shipping label. Scan the label matching this order.":"Tracking missing. Check the saved waybill, save the tracking number, then restart from the order barcode.");
+   queueMicrotask(()=>scanCallbacks.current.drain());return;
+  }
   s.verifiedAt=Date.now();s.finishing=true;publish(s);setError("");
   if(!s.recorder){
    setMessage("Shipping label matched. Completing packing…");

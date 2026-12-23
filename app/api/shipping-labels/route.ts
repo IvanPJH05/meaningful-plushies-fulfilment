@@ -4,7 +4,8 @@ import { NextResponse } from "next/server";
 
 import { ensureDefaultBusiness } from "@/src/modules/businesses/default-business";
 import { createOrReuseMediaAssetFromBytes, mediaAssetPublicUrls } from "@/src/modules/whatsapp/media-assets";
-import { identifyShippingLabel } from "@/lib/shipping-labels";
+import { identifyShippingLabel, labelTrackingNumber } from "@/lib/shipping-labels";
+import { mobileServiceClient } from "@/lib/mobile-api";
 
 export const runtime = "nodejs";
 
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
     const business = await ensureDefaultBusiness();
     const origin = new URL(request.url).origin;
     const labels = [];
+    const verified = new Map<string, { content_hash: string; source: string; reference: string; tracking: string | null }>();
 
     for (let index = 0; index < sourcePdf.getPageCount(); index += 1) {
       const labelPdf = await PDFDocument.create();
@@ -50,13 +52,24 @@ export async function POST(request: Request) {
       const asset = await createOrReuseMediaAssetFromBytes({ businessId: business.id, bytes: Buffer.from(labelBytes), contentType: "application/pdf" });
       if (!asset) throw new Error("Shared label storage is not available yet.");
       const detected = identifyShippingLabel(texts[index] || "");
+      const trackingNumber = labelTrackingNumber(texts[index] || "");
+      if (detected) verified.set(asset.contentHash, {
+        content_hash: asset.contentHash, ...detected, tracking: trackingNumber,
+      });
       labels.push({
+        trackingNumber,
         page: index + 1,
         source: detected?.source ?? null,
         reference: detected?.reference ?? "",
         fileName: `${file.name.replace(/\.pdf$/i, "")}-label-${index + 1}.pdf`,
         url: `${origin}${mediaAssetPublicUrls(asset.contentHash).originalUrl}`,
       });
+    }
+    // Only the server's per-page result may supply a new tracking number.
+    // All pairing paths resolve it by the stored PDF hash in the order write.
+    if (verified.size) {
+      const { error } = await mobileServiceClient().from("shipping_label_pages").upsert([...verified.values()]);
+      if (error) throw new Error("Could not save label verification. Retry the PDF upload.");
     }
     return NextResponse.json({ ok: true, labels });
   } catch (error) {

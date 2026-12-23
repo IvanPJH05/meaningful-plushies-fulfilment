@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { compactOrderLabel } from "@/lib/table-layout";
 import { matchBatchLabel } from "@/lib/fulfilment-batches";
+import { trackingCode } from "@/lib/warehouse-packing";
 import { productionBatchLabel, type BatchChecklist, type ProductionBatch, type ProductionItem, type PreparationTask } from "@/lib/production-tracking";
 import type { Order } from "@/lib/types";
 import { DailyProductionProgress } from "./daily-production-progress";
@@ -37,7 +38,8 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
   const zipLock = useRef(false);
   const active = items.filter(i => !i.disposition || i.disposition === "active");
   const orders = active.map(i => ({...i.order, id:i.order_id} as Order));
-  const paired = orders.filter(o => o.shippingLabelUrl?.trim()).length;
+  const ready = (order: Order) => Boolean(order.shippingLabelUrl?.trim() && trackingCode(order.trackingNumber));
+  const paired = orders.filter(ready).length;
   const labels = orders.length > 0 && paired === orders.length;
   const { current, saved } = checklist;
   const voice = saved.voice === current.voice;
@@ -93,7 +95,15 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
         const matches = matchBatchLabel(orders,label);
         if (!matches.length) unmatched.push(file.name+" p. "+label.page);
         for (const order of matches) {
-          if (order.shippingLabelUrl) continue;
+          if (ready(order)) continue;
+          if (!trackingCode(order.trackingNumber) && !label.trackingNumber) {
+            unmatched.push(compactOrderLabel(order)+" (check the waybill and save tracking)");
+            continue;
+          }
+          if (label.trackingNumber && trackingCode(order.trackingNumber) && label.trackingNumber !== trackingCode(order.trackingNumber)) {
+            unmatched.push(compactOrderLabel(order)+" (tracking conflict)");
+            continue;
+          }
           const previous = pending.get(order.id);
           if (previous && previous.url !== label.url) throw Error("Two different labels match "+compactOrderLabel(order)+". Check the PDFs and try again.");
           const item = active.find(i => i.order_id === order.id)!;
@@ -177,7 +187,7 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
       {active.map((item,index)=><article key={item.id}>
         <div><strong>{orders[index].orderNumber ? compactOrderLabel(orders[index]) : item.order_id}</strong>
           {item.issue && <span className={styles.error}> · {item.issue}</span>}{item.carried_issue && " · Carried forward"}</div>
-        <span className={item.order?.shippingLabelUrl ? styles.paired : styles.missing}>{item.order?.shippingLabelUrl ? "Label paired" : "Label missing"}</span>
+        <span className={ready(orders[index]) ? styles.paired : styles.missing}>{ready(orders[index]) ? "Label paired · "+orders[index].trackingNumber : orders[index].shippingLabelUrl ? "Tracking missing · Check waybill" : "Label missing"}</span>
         <details><summary>Cannot include this order?</summary>
           <label>Reason <input value={reason[item.id]||""} maxLength={1000} onChange={e=>setReason(v=>({...v,[item.id]:e.target.value}))}/></label>
           {["defer","remove"].map(action=><button key={action} className="button secondary" disabled={waiting||(reason[item.id]||"").trim().length<3}

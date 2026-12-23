@@ -3318,7 +3318,7 @@ function Home() {
       const response = await fetch("/api/shipping-labels", { method: "POST", body });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || "Could not read the shipping-label PDF.");
-      type SavedLabel = Pick<Order, "shippingLabelUrl" | "shippingLabelFileName" | "shippingLabelSource" | "status" | "updatedAt">;
+      type SavedLabel = Pick<Order, "shippingLabelUrl" | "shippingLabelFileName" | "shippingLabelSource" | "trackingNumber" | "courier" | "status" | "updatedAt">;
       const changed = new Map<string, SavedLabel>();
       const transitions: Array<{ order: Order; toStatus: OrderStatus; note: string }> = [];
       const unmatched: string[] = [];

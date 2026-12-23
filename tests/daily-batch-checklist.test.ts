@@ -40,6 +40,10 @@ test("daily batch requires current voice, tags, real labels, confirmed printing 
     await db.exec(`update fulfilment_orders set data=data||'{"shippingLabelUrl":"pdf"}'::jsonb where id='b'`);
     await assert.rejects(action("close",initial.current.packing),/Attach every/);
     await db.exec(`update fulfilment_orders set data=data||'{"shippingLabelUrl":"cod.pdf"}'::jsonb where id='a'`);
+    await db.exec(await readFile(new URL("../supabase/migrations/20261223075000_shipping_label_tracking.sql", import.meta.url),"utf8"));
+    await assert.rejects(action("packing",(await action()).current.packing),/verify tracking/);
+    await db.exec(`update fulfilment_orders set data=data||'{"trackingNumber":"632123456789"}'::jsonb where id='a';
+      update fulfilment_orders set data=data||'{"trackingNumber":"680123456789012"}'::jsonb where id='b'`);
     const paired=await action();
     assert.equal(paired.saved.voice,paired.current.voice);
     assert.equal(paired.saved.tags,paired.current.tags);

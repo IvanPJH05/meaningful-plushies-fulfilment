@@ -32,16 +32,19 @@ export async function PATCH(request: Request) {
       shippingLabelFileName: label.fileName,
       shippingLabelSource: label.source,
     };
-    if (Object.entries(fields).every(([key, value]) => order.data[key] === value)) {
-      return NextResponse.json({ order: { ...fields, status: order.status, updatedAt: order.updated_at } });
+    if (order.data.trackingNumber?.trim() && Object.entries(fields).every(([key, value]) => order.data[key] === value)) {
+      return NextResponse.json({ order: { ...fields, trackingNumber: order.data.trackingNumber, courier: order.data.courier, status: order.status, updatedAt: order.updated_at } });
     }
     const updatedAt = new Date().toISOString();
     const { data: updated, error: writeError } = await db.from("fulfilment_orders")
       .update({ data: { ...order.data, ...fields, updatedAt }, updated_at: updatedAt })
-      .eq("id", label.orderId).eq("updated_at", order.updated_at).select("status,updated_at").maybeSingle();
+      .eq("id", label.orderId).eq("updated_at", order.updated_at)
+      .select("status,updated_at,trackingNumber:data->>trackingNumber,courier:data->>courier").maybeSingle();
+    if (writeError?.code === "P0001") return NextResponse.json({ error: writeError.message }, { status: 409 });
     if (writeError) throw writeError;
     if (!updated) return NextResponse.json({ error: "The order changed during import. Refresh and try again." }, { status: 409 });
-    return NextResponse.json({ order: { ...fields, status: updated.status, updatedAt: updated.updated_at } });
+    if (!updated.trackingNumber) return NextResponse.json({ error: "Check the waybill and save the missing tracking number." }, { status: 409 });
+    return NextResponse.json({ order: { ...fields, trackingNumber: updated.trackingNumber, courier: updated.courier, status: updated.status, updatedAt: updated.updated_at } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message === "SIGN_IN_REQUIRED") return NextResponse.json({ error: "Sign in again to pair shipping labels." }, { status: 401 });
