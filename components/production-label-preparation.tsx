@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { compactOrderLabel } from "@/lib/table-layout";
 import { matchBatchLabel } from "@/lib/fulfilment-batches";
 import { trackingCode } from "@/lib/warehouse-packing";
+import { batchLabelReady, needsSingaporeInsert } from "@/lib/batch-label";
 import { productionBatchLabel, type BatchChecklist, type ProductionBatch, type ProductionItem, type PreparationTask } from "@/lib/production-tracking";
 import type { Order } from "@/lib/types";
 import { DailyProductionProgress } from "./daily-production-progress";
@@ -39,9 +40,9 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
   const zipLock = useRef(false);
   const active = items.filter(i => !i.disposition || i.disposition === "active");
   const orders = active.map(i => ({...i.order, id:i.order_id} as Order));
-  const ready = (order: Order) => Boolean(order.shippingLabelUrl?.trim() && trackingCode(order.trackingNumber));
-  const paired = orders.filter(ready).length;
-  const labels = orders.length > 0 && paired === orders.length;
+  const inserts = orders.filter(needsSingaporeInsert).length;
+  const readyCount = orders.filter(batchLabelReady).length;
+  const labels = orders.length > 0 && readyCount === orders.length;
   const { current, saved } = checklist;
   const voice = downloaded === current.voice || saved.voice === current.voice;
   const tags = saved.tags === current.tags;
@@ -100,7 +101,7 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
         const matches = matchBatchLabel(orders,label);
         if (!matches.length) unmatched.push(file.name+" p. "+label.page);
         for (const order of matches) {
-          if (ready(order)) continue;
+          if (batchLabelReady(order)) continue;
           if (!trackingCode(order.trackingNumber) && !label.trackingNumber) {
             unmatched.push(compactOrderLabel(order)+" (check the waybill and save tracking)");
             continue;
@@ -183,7 +184,7 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
         onDragOver={e=>{e.preventDefault();if(!busy&&!labels)setDragging(true);}} onDragLeave={()=>setDragging(false)}
         onDrop={e=>{e.preventDefault();setDragging(false);if(!busy&&!labels)void run("upload",()=>upload(Array.from(e.dataTransfer.files)));}}>
         <label><input type="checkbox" checked={labels} disabled/><span><strong>Shipping labels</strong>
-          <small>{paired}/{orders.length} paired{!labels && " · Drop J&T or TikTok PDFs here."}</small></span></label>
+          <small>{readyCount}/{orders.length} ready{inserts > 0 && " · "+inserts+" Singapore"}{!labels && " · Drop J&T or TikTok PDFs here."}</small></span></label>
         <div className={styles.buttons}>
           {admin && orders.some(o=>o.salesChannel==="tiktok") && <TikTokShippingPanel orders={orders} token={token} onChanged={reload} onPrint={printTikTok} disabled={Boolean(busy)}/>}
           <button className="button secondary" disabled={Boolean(busy)||labels} onClick={()=>labelInput.current?.click()}>{busy==="upload"?"Pairing…":"Attach PDFs"}</button>
@@ -211,7 +212,11 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
       {active.map((item,index)=><article key={item.id}>
         <div><strong>{orders[index].orderNumber ? compactOrderLabel(orders[index]) : item.order_id}</strong>
           {issueFor(item) && <span className={styles.error}> · {issueFor(item)}</span>}{item.carried_issue && " · Carried forward"}</div>
-        <span className={ready(orders[index]) ? styles.paired : styles.missing}>{ready(orders[index]) ? "Label paired · "+orders[index].trackingNumber : orders[index].shippingLabelUrl ? "Tracking missing · Check waybill" : "Label missing"}</span>
+        <span className={batchLabelReady(orders[index]) ? styles.paired : styles.missing}>
+          {needsSingaporeInsert(orders[index]) ? "Singapore order · Prints automatically" :
+            batchLabelReady(orders[index]) ? "Label paired · "+orders[index].trackingNumber :
+            orders[index].shippingLabelUrl ? "Tracking missing · Check waybill" : "Label missing"}
+        </span>
         <details><summary>Cannot include this order?</summary>
           <label>Reason <input value={reason[item.id]||""} maxLength={1000} onChange={e=>setReason(v=>({...v,[item.id]:e.target.value}))}/></label>
           {["defer","remove"].map(action=><button key={action} className="button secondary" disabled={waiting||(reason[item.id]||"").trim().length<3}

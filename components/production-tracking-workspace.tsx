@@ -2,6 +2,7 @@
 import { SpeakerWorkspace } from "./speaker-workspace";
 import { useLanguage } from "./dashboard-language";
 import { compactOrderLabel } from "@/lib/table-layout";
+import { batchLabelReady } from "@/lib/batch-label";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {productionBatchLabel,productionBatchCreatedAt,batchSchedule,malaysiaToday,matchesProductionBarcode,stageLabels,productionStages,type ProductionItem,type ProductionBatch,type ProductionStage} from "@/lib/production-tracking";
 import {ProductionLabelPreparation} from "./production-label-preparation";
@@ -170,7 +171,7 @@ export function ProductionTrackingWorkspace({token,admin,onOpenScanner,onPrint,o
      <h2>{productionBatchLabel(batch.batch_number)}</h2>
      <div className={styles.toolbar}>
        {!batchIsOpen(items)&&<button disabled={busy||!packingOrders.length} onClick={()=>void run(()=>downloadAudio())}>Download voice ZIP</button>}
-       <button type="button" disabled={busy||!packingOrders.length||(batchIsOpen(items)&&packingOrders.some(o=>!o.shippingLabelUrl))} onClick={()=>void run(async()=>{
+       <button type="button" disabled={busy||!packingOrders.length||(batchIsOpen(items)&&!packingOrders.every(batchLabelReady))} onClick={()=>void run(async()=>{
          setNotice("");
          const result=await onPrint(packingOrders);
          if(result===false)throw Error("Could not generate packing slips and shipping labels. Try again.");

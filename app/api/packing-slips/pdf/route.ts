@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { code128Modules, code128UnitCount } from "@/lib/code128";
 import { orderBarcodeValue } from "@/lib/order-barcode";
+import { needsSingaporeInsert } from "@/lib/batch-label";
 
 export const runtime = "nodejs";
 
@@ -210,7 +211,16 @@ export async function POST(request: Request) {
       }
       if (mode === "packing") continue;
       const labelUrl = value(order.shippingLabelUrl);
-      if (labelUrl) {
+      if (needsSingaporeInsert(order)) {
+        const page = output.addPage([A6_WIDTH, A6_HEIGHT]);
+        const text = "SINGAPORE ORDER";
+        const size = 24;
+        page.drawText(text, {
+          font: bold, size,
+          x: (A6_WIDTH - bold.widthOfTextAtSize(text, size)) / 2,
+          y: (A6_HEIGHT - bold.heightAtSize(size)) / 2,
+        });
+      } else if (labelUrl) {
         const source = await PDFDocument.load(await labelBytes(labelUrl, origin));
         const pages = await output.copyPages(source, source.getPageIndices());
         pages.forEach((page) => output.addPage(page));
