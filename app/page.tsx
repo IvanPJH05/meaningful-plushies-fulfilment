@@ -3403,7 +3403,9 @@ function Home() {
         const result = await response.json().catch(() => ({}));
         throw new Error(result.error || "Could not generate speaker tags.");
       }
-      const url = URL.createObjectURL(await response.blob());
+      const pdf = await response.blob();
+      if (printWindow.closed || !pdf.size) throw new Error("The speaker PDF could not be opened. Please print again.");
+      const url = URL.createObjectURL(pdf);
       printWindow.location.replace(url);
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setNotice(`${rows.length} speaker tag${rows.length === 1 ? "" : "s"} prepared. Print at Actual size (100%) on 20 × 10 mm labels. Order statuses are unchanged.`);
@@ -3480,6 +3482,7 @@ function Home() {
         throw new Error(result.error || "Could not create the print PDF.");
       }
       const pdf = await response.blob();
+      if (printWindow.closed || !pdf.size) throw new Error("The print PDF could not be opened. Please print again.");
       // A failed PDF must not advance any order. After generation, commit the
       // entire eligible batch atomically before exposing it for printing.
       changed = await persistOrderTransitions(transitions);

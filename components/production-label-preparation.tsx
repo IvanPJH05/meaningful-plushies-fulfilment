@@ -31,6 +31,7 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
   const [reason, setReason] = useState<Record<string,string>>({});
   const [dragging, setDragging] = useState(false);
   const [opened, setOpened] = useState<Record<string,string>>({});
+  const [downloaded, setDownloaded] = useState("");
   const [zipProgress, setZipProgress] = useState<number | null>(null);
   const [zipError, setZipError] = useState("");
   const labelInput = useRef<HTMLInputElement>(null);
@@ -42,11 +43,14 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
   const paired = orders.filter(ready).length;
   const labels = orders.length > 0 && paired === orders.length;
   const { current, saved } = checklist;
-  const voice = saved.voice === current.voice;
+  const voice = downloaded === current.voice || saved.voice === current.voice;
   const tags = saved.tags === current.tags;
   const packing = labels && saved.packing === current.packing;
-  const completed = [voice,tags,labels,packing].filter(Boolean).length;
-  const issues = active.some(item => item.issue);
+  const tasks = [tags, labels, packing];
+  const completed = tasks.filter(Boolean).length;
+  const complete = completed === tasks.length;
+  const issueFor = (item: ProductionItem) => item.issue || (item.order?.status === "issue" ? "Flagged for review" : "");
+  const issues = active.some(issueFor);
   const downloading = zipProgress !== null;
   const waiting = Boolean(busy) || downloading;
   // Each print endpoint accepts up to 100 rows, while a batch can contain 200.
@@ -77,7 +81,8 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
     setZipError("");
     try {
       await downloadAudio(setZipProgress);
-      await save("voice");
+      // The optional download can finish even after the batch has been closed.
+      setDownloaded(current.voice);
     } catch (e) { setZipError((e as Error).message); }
     finally { zipLock.current = false; setZipProgress(null); }
   }
@@ -118,26 +123,45 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
     setMessage(pending.size+" new labels paired."+(unmatched.length ? " Unmatched pages: "+unmatched.join(", ") : ""));
   }
 
+  async function printPart(task: "tags" | "packing", n: number) {
+    const success = await (task === "tags" ? onPrintSpeakerTags(sets[n]) : onPrint(sets[n]));
+    if (!success) throw Error("Couldn’t open the PDF. Check pop-up permissions and try again.");
+    // Count each part once, and only for the version that was actually printed.
+    const next = {...opened, [task+n]:current[task]};
+    setOpened(next);
+    if (saved[task] !== current[task] && sets.every((_, index) => next[task+index] === current[task])) {
+      await save(task);
+    }
+  }
+
+  async function printTikTok(rows: Order[]) {
+    const success = await onPrint(rows);
+    if (!success) return false;
+    // A subset printed in the TikTok panel cannot complete a mixed batch.
+    if (labels && !packing && rows.length === orders.length && orders.every(order =>
+      rows.some(row => row.id === order.id && row.shippingLabelUrl === order.shippingLabelUrl &&
+        trackingCode(row.trackingNumber) === trackingCode(order.trackingNumber)))) {
+      await save("packing");
+    }
+    return true;
+  }
+
   function printRow(task: "tags" | "packing") {
     const speaker = task === "tags";
     const done = speaker ? tags : packing;
     const enabled = speaker || labels;
-    const generated = sets.every((_, n) => opened[task+n] === current[task]);
+    const partOpened = (n: number) => opened[task+n] === current[task];
+    const partial = sets.length > 1 && sets.some((_, n) => partOpened(n)) && !sets.every((_, n) => partOpened(n));
     const name = speaker ? "Speaker order IDs" : "Packing slips + shipping labels";
     return <div className={styles.row}>
       <label>
-        <input type="checkbox" checked={done} disabled={done || !generated || !enabled || Boolean(busy)}
-          onChange={() => void run(task, () => save(task))}/>
-        <span><strong>{name}</strong><small>{done ? "Printed" : !enabled ? "Attach all shipping labels first." : generated ? "Tick here to confirm printing." : speaker ? "20 × 10 mm · Print at actual size." : "Each slip is followed by its label."}</small></span>
+        <input type="checkbox" checked={done} disabled/>
+        <span><strong>{name}</strong><small>{done ? "PDF ready" : !enabled ? "Attach all shipping labels first." : partial ? "Open the remaining PDF to finish." : speaker ? "20 × 10 mm · Print at actual size." : "Each slip is followed by its label."}</small></span>
       </label>
       <div className={styles.buttons}>{sets.map((rows,n) =>
         <button key={n} className="button secondary" disabled={!enabled || Boolean(busy)}
-          onClick={() => void run(task+n, async () => {
-            const success = await (speaker ? onPrintSpeakerTags(rows) : onPrint(rows));
-            if (!success) throw Error("Couldn’t open the PDF. Check pop-up permissions and try again.");
-            setOpened(old => ({...old,[task+n]:current[task]}));
-          })}>
-          {busy === task+n ? "Preparing PDF…" : (done ? "Reprint" : "Print")+(speaker ? " speaker IDs" : " slips + labels")+(sets.length > 1 ? " · "+(n+1)+"/"+sets.length : "")}
+          onClick={() => void run(task+n, () => printPart(task,n))}>
+          {busy === task+n ? "Preparing PDF…" : (done || (partial && partOpened(n)) ? "Reprint" : "Print")+(speaker ? " speaker IDs" : " slips + labels")+(sets.length > 1 ? " · "+(n+1)+"/"+sets.length : "")}
         </button>)}</div>
     </div>;
   }
@@ -146,22 +170,14 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
     <DailyProductionProgress step={4}/>
     <section className={"card batch-step "+styles.checklist}>
       <div className={styles.heading}>
-        <div><h2>{productionBatchLabel(batch.batch_number)}</h2><span>{orders.length} orders · {completed} of 4 tasks done</span></div>
+        <div><h2>{productionBatchLabel(batch.batch_number)}</h2><span aria-live="polite">{orders.length} orders · {completed} of {tasks.length} tasks done</span></div>
         <div className={styles.buttons}>
           <button className="button secondary" disabled={waiting} onClick={() => void run("refresh",reload)}>Refresh</button>
           <button className="button secondary" disabled={waiting} onClick={() => onExit(false)}>Back to batches</button>
         </div>
       </div>
-      <progress className={styles.progress} aria-label="Batch tasks completed" max={4} value={completed}/>
+      <progress className={styles.progress} aria-label="Batch tasks completed" max={tasks.length} value={completed}/>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div className={styles.row}>
-        <label><input type="checkbox" checked={voice} disabled/><span><strong>Voice ZIP</strong>
-          <small role="status">{downloading ? "Preparing "+zipProgress+" of "+orders.length+" recordings…" : voice ? "Download started. You can download again." : "Start CapCut while you prepare labels."}</small></span></label>
-        <button className="button primary" disabled={downloading || ["close","decision","refresh"].includes(busy)} onClick={() => void voiceZip()}>
-          {downloading ? "Preparing ZIP…" : voice ? "Download ZIP again" : "Download voice ZIP"}
-        </button>
-      </div>
-      {zipError && <p role="alert" className={styles.error}>{zipError}</p>}
       {printRow("tags")}
       <div className={styles.row+" "+(dragging ? styles.dragging : "")}
         onDragOver={e=>{e.preventDefault();if(!busy&&!labels)setDragging(true);}} onDragLeave={()=>setDragging(false)}
@@ -169,7 +185,7 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
         <label><input type="checkbox" checked={labels} disabled/><span><strong>Shipping labels</strong>
           <small>{paired}/{orders.length} paired{!labels && " · Drop J&T or TikTok PDFs here."}</small></span></label>
         <div className={styles.buttons}>
-          {admin && orders.some(o=>o.salesChannel==="tiktok") && <TikTokShippingPanel orders={orders} token={token} onChanged={reload} onPrint={onPrint} disabled={Boolean(busy)}/>}
+          {admin && orders.some(o=>o.salesChannel==="tiktok") && <TikTokShippingPanel orders={orders} token={token} onChanged={reload} onPrint={printTikTok} disabled={Boolean(busy)}/>}
           <button className="button secondary" disabled={Boolean(busy)||labels} onClick={()=>labelInput.current?.click()}>{busy==="upload"?"Pairing…":"Attach PDFs"}</button>
           <input ref={labelInput} hidden type="file" aria-label="Upload shipping labels" accept="application/pdf,.pdf" multiple
             onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value="";if(files.length)void run("upload",()=>upload(files));}}/>
@@ -178,15 +194,23 @@ export function ProductionLabelPreparation({batch, checklist, items, request, re
       {message && <p role="status">{message}</p>}
       {printRow("packing")}
       <div className={styles.footer}>
-        <span>{issues ? "Resolve the flagged orders below before closing." : completed===4 ? "Ready to close. This sends the orders to sewing." : "Tick each print task after printing. The batch stays open until you close it."}</span>
-        <button className="button primary" disabled={waiting || issues || completed!==4} onClick={()=>void run("close",()=>save("close"))}>{busy==="close"?"Closing…":"Close batch"}</button>
+        <span>{issues ? "Review the flagged orders below before closing." : complete ? "Check your printouts, then close the batch to send the remaining orders to sewing." : "Print tasks check off when their PDFs open. You close the batch manually."}</span>
+        <button className="button primary" disabled={Boolean(busy) || issues || !complete} onClick={()=>void run("close",()=>save("close"))}>{busy==="close"?"Closing…":"Close batch"}</button>
       </div>
+      <div className={styles.row+" "+styles.optional}>
+        <span><strong>Voice ZIP (optional)</strong>
+          <small role="status">{downloading ? "Preparing "+zipProgress+" of "+orders.length+" recordings…" : voice ? "Download started. You can download again." : "You can also download the recordings from batch history."}</small></span>
+        <button className="button secondary" disabled={downloading || ["close","decision","refresh"].includes(busy)} onClick={() => void voiceZip()}>
+          {downloading ? "Preparing ZIP…" : voice ? "Download ZIP again" : "Download voice ZIP"}
+        </button>
+      </div>
+      {zipError && <p role="alert" className={styles.error}>{zipError}</p>}
     </section>
     <section className={"card batch-step "+styles.orders}>
       <h2>Batch orders</h2>
       {active.map((item,index)=><article key={item.id}>
         <div><strong>{orders[index].orderNumber ? compactOrderLabel(orders[index]) : item.order_id}</strong>
-          {item.issue && <span className={styles.error}> · {item.issue}</span>}{item.carried_issue && " · Carried forward"}</div>
+          {issueFor(item) && <span className={styles.error}> · {issueFor(item)}</span>}{item.carried_issue && " · Carried forward"}</div>
         <span className={ready(orders[index]) ? styles.paired : styles.missing}>{ready(orders[index]) ? "Label paired · "+orders[index].trackingNumber : orders[index].shippingLabelUrl ? "Tracking missing · Check waybill" : "Label missing"}</span>
         <details><summary>Cannot include this order?</summary>
           <label>Reason <input value={reason[item.id]||""} maxLength={1000} onChange={e=>setReason(v=>({...v,[item.id]:e.target.value}))}/></label>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
-test("daily batch requires current voice, tags, real labels, confirmed printing and explicit closure", async () => {
+for (const oldZip of [false, true]) test(`manual closure with ${oldZip ? "an outdated" : "no"} voice ZIP requires both PDFs and verified labels`, async () => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -34,32 +34,43 @@ test("daily batch requires current voice, tags, real labels, confirmed printing 
     const action = async (task = "read", hash = "") => (await db.query<{state:State}>(
       "select production_checklist(gen_random_uuid(),id,$1,$2) state from production_batches", [task,hash])).rows[0].state;
     const initial = await action();
-    await action("voice",initial.current.voice);
+    if (oldZip) await action("voice",initial.current.voice);
     await action("tags",initial.current.tags);
     await assert.rejects(action("packing",initial.current.packing),/Attach every/);
     await db.exec(`update fulfilment_orders set data=data||'{"shippingLabelUrl":"pdf"}'::jsonb where id='b'`);
     await assert.rejects(action("close",initial.current.packing),/Attach every/);
     await db.exec(`update fulfilment_orders set data=data||'{"shippingLabelUrl":"cod.pdf"}'::jsonb where id='a'`);
     await db.exec(await readFile(new URL("../supabase/migrations/20261223075000_shipping_label_tracking.sql", import.meta.url),"utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261228010000_optional_batch_voice_zip.sql", import.meta.url),"utf8"));
     await assert.rejects(action("packing",(await action()).current.packing),/verify tracking/);
     await db.exec(`update fulfilment_orders set data=data||'{"trackingNumber":"632123456789"}'::jsonb where id='a';
       update fulfilment_orders set data=data||'{"trackingNumber":"680123456789012"}'::jsonb where id='b'`);
     const paired=await action();
-    assert.equal(paired.saved.voice,paired.current.voice);
+    assert.equal(paired.saved.voice,oldZip ? paired.current.voice : undefined);
     assert.equal(paired.saved.tags,paired.current.tags);
     await assert.rejects(action("packing",initial.current.packing),/Orders changed/);
     await assert.rejects(action("close",paired.current.packing),/incomplete/);
     await action("packing",paired.current.packing);
     await db.exec(`update fulfilment_orders set data=data||'{"meaningfulMessage":"new"}'::jsonb where id='a'`);
+    assert.notEqual((await action()).current.voice,(await action()).saved.voice);
+    await db.exec("update production_batches set preparation=preparation-'tags'");
     await assert.rejects(action("close",paired.current.packing),/incomplete/);
-    await action("voice",(await action()).current.voice);
+    await action("tags",paired.current.tags);
+    await db.exec(`update fulfilment_orders set data=data||'{"status":"issue"}'::jsonb where id='a'`);
+    await assert.rejects(action("close",paired.current.packing),/issues/);
+    await db.exec(`update fulfilment_orders set data=data-'status' where id='a'`);
     await db.exec("update production_items set issue='review' where order_id='b'");
     await assert.rejects(action("close",paired.current.packing),/issues/);
     await db.exec("update production_items set issue='' where order_id='b'");
     const stages=async()=> (await db.query<{stage:string}>("select stage from production_items order by order_id")).rows.map(i=>i.stage);
     assert.deepEqual(await stages(),["received","received","received"]);
+    await db.exec("update production_items set stage='at_tailor' where order_id='b'");
+    await assert.rejects(action("close",paired.current.packing),/issues/);
+    await db.exec("update production_items set stage='packed' where disposition='active'");
+    await assert.rejects(action("close",paired.current.packing),/issues/);
+    await db.exec("update production_items set stage='received' where order_id='a' or not "+oldZip);
     await action("close",paired.current.packing);
-    assert.deepEqual(await stages(),["at_tailor","at_tailor","received"]);
+    assert.deepEqual(await stages(),["at_tailor",oldZip ? "packed" : "at_tailor","received"]);
     await assert.rejects(action("close",paired.current.packing),/no longer open/);
   } finally { await db.close(); }
 });
