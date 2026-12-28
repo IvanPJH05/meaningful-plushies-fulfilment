@@ -2,3 +2,9 @@
 
 
 .scannerLayout{margin-top:24px;max-width:900px}.preview[hidden]{display:none}.recordOption{display:flex;gap:10px;align-items:center;margin-top:22px;font-size:14px;font-weight:600}.recordOption input{width:18px;height:18px}
+.charm{display:grid;gap:8px;padding:16px 18px;background:#edf5ff;color:#173b68;border:1px solid #aacafa;border-radius:12px}
+.charm>span{font-size:12px;font-weight:700;letter-spacing:.04em}
+.charm>strong{font-size:20px;line-height:1.35}
+.charm[data-ready=true]{background:#e8f8ef;border-color:#89d1ab;color:#145638}
+.charm>div{display:flex;gap:12px;flex-wrap:wrap}
+.charm>small{color:#973121;font-size:15px}

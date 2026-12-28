@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
+import { nfcCardUrl } from "@/lib/nfc-cards";
 import { context, failure, headers, PairingError } from "../../../../lib/certificate-cards-server";
 import { packingOrderProjection, packingOrderItem } from "../../../../lib/packing-station";
 import { GET as lookup, POST as pair } from "../../mobile/packing/route";
@@ -43,6 +45,34 @@ export async function POST(request: Request) {
     const raw=await request.clone().text();
     if(raw.length>5000)throw new PairingError("Invalid packing request.");
     const body=JSON.parse(raw);
+    if(body.action==="prepareCharm"||body.action==="verifyCharm"){
+      const {client,actor}=await context(request);
+      const verify=body.action==="verifyCharm";
+      if(typeof body.orderId!=="string"||!body.orderId||body.orderId.length>200||
+         typeof body.orderBarcode!=="string"||!body.orderBarcode||body.orderBarcode.length>200||
+         typeof body.uid!=="string"||!/^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(body.uid)||
+         (verify&&(body.verified!==true||typeof body.cardCode!=="string"||!/^NFC-\d{6,12}$/.test(body.cardCode))))
+        throw new PairingError("Scan a charm and tap its NFC card.");
+      const password=process.env.NFC_SHARED_CARD_PASSWORD?.trim();
+      if(!verify&&(!password||!/^[A-Z0-9]{4}$/.test(password)))
+        throw new PairingError("The NFC writer password is not configured. Contact the administrator.",503);
+      const {data,error}=await client.rpc("packing_charm_tap",{
+        p_actor:actor,p_order:body.orderId,p_barcode:body.orderBarcode,
+        p_chip:createHash("sha256").update(body.uid).digest("hex"),
+        p_verified_card:verify?Number(body.cardCode.slice(4)):null
+      });
+      if(error)throw new PairingError(error.message,409);
+      const cardCode="NFC-"+data.cardId;
+      if(verify && (data.paired!==true||cardCode!==body.cardCode))throw new PairingError("Tap the same charm again.",409);
+      return NextResponse.json(verify?{cardCode,paired:true}:{cardCode,url:nfcCardUrl(data.token),password},{headers});
+    }
+    if(body.action==="pair"){
+      const {client}=await context(request);
+      if(typeof body.orderId!=="string"||typeof body.orderBarcode!=="string")throw new PairingError("Scan the order first.");
+      const {data,error}=await client.from("fulfilment_orders").select(packingOrderProjection).eq("id",body.orderId).single();
+      if(error||!data)throw new PairingError("Order not found.");
+      if(packingOrderItem([data],body.orderBarcode)?.plushCharm)throw new PairingError("Tap this charm on the NFC reader instead of scanning a sticker.",409);
+    }
     if(body.action!=="finishWithoutVideo")return pair(request);
     const {client,actor}=await context(request);
     if(body.recordVideo!==false||typeof body.orderId!=="string"||!body.orderId||body.orderId.length>200||typeof body.orderBarcode!=="string"||!body.orderBarcode||body.orderBarcode.length>512||typeof body.trackingNumber!=="string"||!/^[A-Z0-9]{6,40}$/.test(body.trackingNumber)||typeof body.cardCode!=="string"||!/^(NFC-\d{6,12}|\d{6})$/.test(body.cardCode))throw new PairingError("Scan the order, NFC card and matching shipping label.");

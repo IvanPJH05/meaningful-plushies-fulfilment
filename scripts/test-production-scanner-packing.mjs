@@ -8,7 +8,7 @@ process.on('uncaughtException', error => {
 
 const db = new PGlite();
 await db.exec(`
-  create role anon; create role authenticated; create role service_role; create schema internal;
+  create role anon; create role authenticated; create role service_role bypassrls; create schema internal;
   create table fulfilment_orders(id text primary key, data jsonb not null, status text, order_date timestamptz default now(), updated_at timestamptz default now());
   create table nfc_cards(id bigint primary key, public_token text unique, status text, order_id text references fulfilment_orders(id), programmed_at timestamptz, paired_at timestamptz, paired_by text,
     check(status <> 'assigned' or (order_id is not null and programmed_at is not null and paired_at is not null)));
@@ -198,5 +198,53 @@ for(const name of ['production_scanner_pack(uuid,text,text)','production_scanner
  assert.equal((await db.query("select has_function_privilege('anon',$1,'execute') allowed",['public.'+name])).rows[0].allowed,false);
 }
 console.log('PASS: all order stages pack on scan; repeat safety; normal guards; prelinked empty profiles; exact-item activation; stale sessions and card conflicts');
+// Exercise the desktop charm flow with the same card/role/order checks used in production.
+await db.exec(`
+  create sequence nfc_cards_id_seq start 101001;
+  grant usage,select on sequence nfc_cards_id_seq to service_role;
+  alter table nfc_cards add column batch_id uuid, alter column status set default 'available';
+  create table nfc_card_batches(id uuid primary key, number bigint generated always as identity, created_by text, quantity int);
+  grant select,insert,update on nfc_card_batches to service_role;
+  insert into fulfilment_orders(id,order_number,status,data) values
+  ('2189-1','2189','sent_for_sewing','{"productType":"plush_charm","status":"sent_for_sewing","trackingNumber":"ABC123456","idWebsiteLink":"https://meaningfulplushies.com/apps/closer?certificate=12345678&key=example"}'),
+  ('2189-2','2189','sent_for_sewing','{"character":"Billy"}'),
+  ('pc2','pc2','new_order','{"product":"Meaningful Plush Charms","idWebsiteLink":"https://meaningfulplushies.com/apps/closer?certificate=12345679&key=another"}'),
+  ('bad','bad','new_order','{"productType":"plush_charm"}');
+  insert into production_items(batch_id,order_id,stage) values ('00000000-0000-4000-8000-000000000002','2189-1','at_tailor');
+`);
+const migration=filename=>readFile(new URL('../supabase/migrations/'+filename,import.meta.url),'utf8');
+const packing=await migration('20261121044937_packing_video_completion_gate.sql');
+await db.exec(packing.slice(packing.indexOf('create function public.packing_station_pair'),packing.indexOf('-- The server verifies')));
+await db.exec(await migration('20261218074601_optional_camera_shipping_scan.sql'));
+await db.exec(await migration('20261228040000_charm_tap_packing.sql'));
+await db.exec('set role service_role');
+const tap=async (id,chip='f',card=null,barcode='MPI-'+id)=>(await db.query(
+  'select packing_charm_tap($1,$2,$3,$4,$5) result',[actor,id,barcode,chip.repeat(64),card])).rows[0].result;
+const charm='2189-1';
+await assert.rejects(tap('2189-2'),/Only plush charms/);
+await assert.rejects(tap('bad'),/valid Our Link/);
+await assert.rejects(tap(charm,'f',null,'MPI-2189-2'),/individual charm/);
+const reserved=await tap(charm);
+assert.deepEqual(await tap(charm),reserved);
+assert.match(reserved.token,/^[a-f0-9]{32}$/);
+const finish=tracking=>db.query('select packing_station_finish_without_video($1,$2,$3,$4,$5)',[actor,charm,'MPI-'+charm,'NFC-'+reserved.cardId,tracking]);
+await assert.rejects(finish('ABC123456'),/no longer matches/);
+await assert.rejects(tap(charm,'b',reserved.cardId),/Card changed/);
+assert.equal((await db.query("select count(*)::int n from nfc_cards where id=$1",[reserved.cardId])).rows[0].n,0);
+const paired=await tap(charm,'f',reserved.cardId);
+assert.equal(paired.paired,true);
+assert.deepEqual(await tap(charm,'f',reserved.cardId),paired);
+await assert.rejects(tap(charm,'b'),/already has a card/);
+await assert.rejects(tap('pc2','f'),/already used/);
+assert.ok((await tap('pc2','d')).cardId);
+assert.equal((await db.query('select customer_nfc_activation_state($1) state',[reserved.token])).rows[0].state,'assigned');
+await assert.rejects(finish('BAD123456'),/does not match/);
+assert.equal((await db.query("select stage from production_items where order_id='2189-1'")).rows[0].stage,'at_tailor');
+await finish('ABC123456');
+assert.equal((await db.query("select stage from production_items where order_id='2189-1'")).rows[0].stage,'packed');
+await assert.rejects(tap(charm),/order status/);
+await db.exec('reset role');
+assert.equal((await db.query("select has_function_privilege('anon','public.packing_charm_tap(uuid,text,text,text,bigint)','execute') ok")).rows[0].ok,false);
+console.log('PASS: charm reservations, readback confirmation, retries, item separation, shipping gate and staff access');
 await db.close();
 
