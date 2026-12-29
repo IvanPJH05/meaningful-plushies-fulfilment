@@ -6,7 +6,7 @@ android="$ANDROID_HOME/platforms/android-36/android.jar"
 mkdir -p out/gen out/classes out/dex
 "$sdk/aapt2" compile --dir res -o out/resources.zip
 "$sdk/aapt2" link -I "$android" --manifest AndroidManifest.xml --java out/gen -o out/base.apk out/resources.zip
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$android" -d out/classes src/*.java out/gen/com/meaningfulplushies/counter/R.java
+javac -encoding UTF-8 --release 8 -classpath "$android" -d out/classes src/*.java out/gen/com/meaningfulplushies/counter/R.java
 "$sdk/d8" --min-api 26 --lib "$android" --output out/dex out/classes/com/meaningfulplushies/counter/*.class
 (cd out/dex && zip -0q ../base.apk classes.dex)
 "$sdk/zipalign" -f 4 out/base.apk out/aligned.apk
