@@ -23,8 +23,8 @@ public final class CounterWidget extends AppWidgetProvider {
             int height=options.getInt(land?AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT:AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,142);
             width=Math.max(170,width);height=Math.max(84,height);
             RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.widget);
-            v.setImageViewBitmap(R.id.board,Face.render(width,height,d,Store.offline(c),busy));
-            v.setContentDescription(R.id.board,d==null?"Sign in to MP Counter":Store.fmt(d.total)+" plushies sold. "+d.todayLabel()+". "+d.monthLabel()+". Last checked "+d.checked());
+            v.setImageViewBitmap(R.id.board,Face.render(c,width,height,d,Store.offline(c),busy));
+            v.setContentDescription(R.id.board,d==null?"Sign in to MP Counter Live":Store.fmt(d.total)+" plushies sold. "+d.todayLabel()+". "+d.monthLabel()+". Last checked "+d.checked());
             v.setOnClickPendingIntent(R.id.board,open);
             v.setOnClickPendingIntent(R.id.reload,d==null?open:refresh);
             m.updateAppWidget(id,v);
@@ -40,7 +40,7 @@ public final class CounterWidget extends AppWidgetProvider {
             if(refresh){
                 final PendingResult result=goAsync();
                 Store.serial.execute(()->{
-                    try{Store.sync(c,null,null);draw(c,false);RefreshJob.schedule(c);}
+                    try{Store.sync(c,null,null);draw(c,false);RefreshJob.schedule(c);Live.enroll(c);}
                     finally{result.finish();}
                 });
             }

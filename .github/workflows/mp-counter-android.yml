@@ -25,13 +25,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MP-Counter-Android
-          path: counter-android/out/MP-Counter.apk
+          path: counter-android/out/MP-Counter-Live.apk
           retention-days: 7
-      - name: Export verified APK for text-only artifact clients
-        run: |
-          echo "::group::Signed app package"
-          base64 -w 256 counter-android/out/MP-Counter.apk | sed 's/^/APKDATA /'
-          echo "::endgroup::"
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -45,3 +40,29 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash counter-android/smoke.sh
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/android-plushie-counter' && github.repository == 'IvanPJH05/meaningful-plushies-fulfilment'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MP-Counter-Android
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner,repo} = context.repo
+            const branch = 'codex/android-plushie-counter'
+            const file = 'MP-Counter-Live.apk'
+            const bytes = require('fs').readFileSync(file)
+            const {data: ref} = await github.rest.git.getRef({owner,repo,ref:'heads/'+branch})
+            if (ref.object.sha !== context.sha) throw Error('Superseded build')
+            const {data: result} = await github.rest.repos.createOrUpdateFileContents({
+              owner, repo, branch, path:'downloads/'+file, message:'Publish verified MP Counter Live 2.0 for Android',
+              content:bytes.toString('base64')
+            })
+            core.info('Verified download revision '+result.commit.sha)
+            core.info('APK SHA256 '+require('crypto').createHash('sha256').update(bytes).digest('hex'))

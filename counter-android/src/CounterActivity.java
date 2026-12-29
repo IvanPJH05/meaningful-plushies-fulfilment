@@ -66,7 +66,7 @@ public final class CounterActivity extends Activity {
     private void render(){
         root.removeAllViews();authed=Store.signedIn(this);
         label("♥",34,true,0).setTextColor(0xffe77e83);
-        label("Meaningful Plushies",25,true,3);
+        label("Meaningful Plushies",29,true,3).setTypeface(Face.brand(this));
         if(!authed){
             label("Sign in with your fulfilment admin account to set up the home screen counter.",16,false,14);
             username=field("Username",false); password=field("Password",true);
@@ -75,19 +75,19 @@ public final class CounterActivity extends Activity {
             label("Your password is never saved by MP Counter.",13,false,12);
         }else{
             card=new ImageView(this);card.setAdjustViewBounds(true);
-            card.setMaxHeight(dp(285));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            card.setBackgroundResource(R.drawable.sky);card.setMaxHeight(dp(285));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
             add(card,-2,23);updateCard();
             primary=button("Add widget to home screen",true,v->pin());
             refresh=button("Refresh now",false,v->sync(false));
             label("The widget shows your fulfilment total. Tap ↻ to refresh or tap the number to open this view. Anyone who can see your home screen can see the count.",14,false,18);
-            label("Updates every 20 seconds here. Android schedules background updates about every 15 minutes and may delay them to save battery.",13,false,9);
+            label("Sales trigger silent updates. If Android delays a message, the widget checks again in the background.",13,false,9);
             logout=button("Sign out on this phone",false,v->signOut());
         }
         status=label("",14,false,16);
     }
     private void updateCard(){
         Store.Data d=Store.data(this);
-        card.setImageBitmap(Face.render(415,193,d,Store.offline(this),false));
+        card.setImageBitmap(Face.render(this,352,164,d,Store.offline(this),false));
         card.setContentDescription(d==null?"Checking sales":Store.fmt(d.total)+" plushies sold. "+d.todayLabel()+". "+d.monthLabel()+". Checked "+d.checked());
         card.setOnClickListener(v->sync(false));
     }
@@ -95,13 +95,13 @@ public final class CounterActivity extends Activity {
         AppWidgetManager m=AppWidgetManager.getInstance(this);
         if(m.isRequestPinAppWidgetSupported()&&m.requestPinAppWidget(CounterWidget.component(this),null,null))
             status.setText("Confirm the widget on your home screen.");
-        else status.setText("Long-press a blank area on your home screen, choose Widgets, then MP Counter.");
+        else status.setText("Long-press a blank area on your home screen, choose Widgets, then MP Counter Live.");
     }
     private void signOut(){
         handler.removeCallbacks(tick);busy=true;
         Context app=getApplicationContext();
         Store.serial.execute(()->{
-            Store.clear(app);RefreshJob.cancel(app);CounterWidget.draw(app,false);
+            Live.remove(app);Store.clear(app);RefreshJob.cancel(app);CounterWidget.draw(app,false);
             runOnUiThread(()->{if(!isDestroyed()){busy=false;render();}});
         });
     }
@@ -125,12 +125,13 @@ public final class CounterActivity extends Activity {
         Store.serial.execute(()->{
             String message=Store.sync(app,user,pass);
             CounterWidget.draw(app,false);RefreshJob.schedule(app);
+            if(message.isEmpty())Live.enroll(app);
             runOnUiThread(()->{
                 if(isDestroyed())return;
                 busy=false;
                 if(authed!=Store.signedIn(this))render();
                 if(authed){updateCard();refresh.setEnabled(true);refresh.setText("Refresh now");}
-                primary.setEnabled(true);status.setText(message);later();
+                primary.setEnabled(true);status.setText(authed&&message.isEmpty()?Live.status(app):message);later();
             });
         });
     }

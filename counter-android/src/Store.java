@@ -82,6 +82,9 @@ final class Store {
         } finally { h.disconnect(); }
     }
 
+    static JSONObject push(Context c,JSONObject body) throws Exception {
+        return post("/api/counter-push",decrypt(prefs(c).getString("session","")),body);
+    }
     static final class Data {
         final int total,today,month;
         final ZonedDateTime time;
