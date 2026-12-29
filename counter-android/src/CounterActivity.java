@@ -3,6 +3,7 @@ package com.meaningfulplushies.counter;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.os.*;
@@ -17,7 +18,8 @@ public final class CounterActivity extends Activity {
     private ImageView card;
     private EditText username,password;
     private TextView status;
-    private Button primary,refresh,logout,layoutToggle;
+    private Button primary,refresh;
+    private int widgetId;
     private boolean active,busy,authed;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=()->sync(false);
@@ -61,7 +63,18 @@ public final class CounterActivity extends Activity {
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
         setContentView(scroll);
+        selectWidget(getIntent());
         render();
+    }
+    private void selectWidget(Intent intent){
+        widgetId=CounterWidget.validId(this,intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,0));
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);setIntent(intent);selectWidget(intent);
+        if(authed&&!busy)render();
+    }
+    private void customise(){
+        startActivity(new Intent(this,CustomiseActivity.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,widgetId));
     }
     private void render(){
         root.removeAllViews();authed=Store.signedIn(this);
@@ -72,30 +85,28 @@ public final class CounterActivity extends Activity {
             password.setOnEditorActionListener((t,a,e)->{sync(true);return true;});
             primary=button("Sign in",true,v->sync(true));
             label("Your password is never saved by MP Counter.",13,false,12);
+            button("Customise widget",false,v->customise());
         }else{
             card=new ImageView(this);card.setAdjustViewBounds(true);
-            card.setBackgroundResource(R.drawable.sky);card.setMaxHeight(dp(285));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            card.setMaxHeight(dp(255));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            card.setBackground(background(0xffe5ebee,0));card.setPadding(dp(12),dp(12),dp(12),dp(12));
             add(card,-2,0);updateCard();
-            primary=button("Add widget to home screen",true,v->pin());
-            layoutToggle=button(toggleLabel(),false,v->{
-                Store.showGoal(this,!Store.showGoal(this));
-                layoutToggle.setText(toggleLabel());
-                updateCard();
-                CounterWidget.draw(this,false);
-            });
+            primary=button(widgetId>0?"Customise this widget":"Customise widget",true,v->customise());
+            button("Add widget to home screen",false,v->pin());
             refresh=button("Refresh now",false,v->sync(false));
             label("Your goal starts at 2,000 and doubles each time you reach it. Anyone who can see your home screen can see the count.",14,false,18);
             label("Sales trigger silent updates. If Android delays a message, the widget checks again in the background.",13,false,9);
-            logout=button("Sign out on this phone",false,v->signOut());
+            button("Sign out on this phone",false,v->signOut());
         }
         status=label("",14,false,16);
     }
-    private String toggleLabel(){return Store.showGoal(this)?"Hide progress bar":"Show progress bar";}
     private void updateCard(){
         Store.Data d=Store.data(this);
-        card.setImageBitmap(Face.render(this,352,164,d,Store.offline(this),false));
-        card.setContentDescription(d==null?"Checking sales":d.describe(Store.showGoal(this)));
-        card.setOnClickListener(v->sync(false));
+        Style s=Style.load(this,widgetId);
+        int[] size=CounterWidget.size(this,widgetId);
+        card.setImageBitmap(Face.render(this,size[0],size[1],d,Store.offline(this),false,s));
+        card.setContentDescription(s.describe(d,Store.offline(this),false)+". Customise widget");
+        card.setOnClickListener(v->customise());
     }
     private void pin(){
         AppWidgetManager m=AppWidgetManager.getInstance(this);
@@ -146,7 +157,7 @@ public final class CounterActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();active=true;
         if(authed!=Store.signedIn(this))render();
-        if(authed)sync(false);
+        if(authed){updateCard();sync(false);}
     }
     @Override protected void onPause(){active=false;handler.removeCallbacks(tick);super.onPause();}
 }

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 pkg=com.meaningfulplushies.counter.live
-adb install downloads/MP-Counter-Live-2.1.apk
-adb shell dumpsys package "$pkg" | grep 'versionCode=3 '
-adb install -r counter-android/out/MP-Counter-Live-2.2.apk
+adb install downloads/MP-Counter-Live-2.2.apk
 adb shell dumpsys package "$pkg" | grep 'versionCode=4 '
-echo "MP Counter Live 2.1 upgraded in place to 2.2"
+adb install -r counter-android/out/MP-Counter-Live-2.3.apk
+adb shell dumpsys package "$pkg" | grep 'versionCode=5 '
+echo "MP Counter Live 2.2 upgraded in place to 2.3"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$pkg/com.meaningfulplushies.counter.CounterActivity"
@@ -38,3 +38,19 @@ grep -Fi 'sign in' counter-test.xml >/dev/null
 grep -F "$pkg" counter-test.xml >/dev/null
 adb shell dumpsys activity activities | grep -F "$pkg" | grep -F CounterActivity | head -5
 echo "APK launched, sign-in visible, and the home screen provider is registered."
+
+grep -Fi 'Customise widget' counter-test.xml >/dev/null
+python3 - <<'PY'
+import re,subprocess,xml.etree.ElementTree as ET
+node=next(n for n in ET.parse("counter-test.xml").iter("node") if n.get("text")=="Customise widget")
+l,t,r,b=map(int,re.findall(r"[0-9]+",node.get("bounds")))
+subprocess.run(["adb","shell","input","tap",str((l+r)//2),str((t+b)//2)],check=True)
+PY
+sleep 1
+adb shell uiautomator dump /sdcard/counter-editor.xml
+adb shell cat /sdcard/counter-editor.xml > counter-editor.xml
+grep -F 'Colours' counter-editor.xml >/dev/null
+grep -F 'Display' counter-editor.xml >/dev/null
+grep -F 'Size' counter-editor.xml >/dev/null
+grep -F 'Save' counter-editor.xml >/dev/null
+echo "Customisation screen opened in the signed build."

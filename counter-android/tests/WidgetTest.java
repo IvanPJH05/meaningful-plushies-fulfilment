@@ -24,6 +24,7 @@ public class WidgetTest {
     }
     @Test public void digitsStayCentered() throws Exception {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        c.getSharedPreferences("display",0).edit().clear().commit();
         assertEquals("The wordmark uses Grandstander Black",900,Face.brand(c).getWeight());
         assertFalse(java.util.Arrays.asList(c.getAssets().list("")).contains("wordmark.webp"));
         for(boolean enabled:new boolean[]{false,true}) {
@@ -72,5 +73,122 @@ public class WidgetTest {
             }
         }
         }
+    }
+
+    private Store.Data sample() throws Exception {
+        return new Store.Data("{\"total\":1482,\"today\":12,\"month\":264,\"checked\":\"2026-12-30T01:12:30Z\"}");
+    }
+    @Test public void preferencesStayLocalAndMigrate() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        c.getSharedPreferences("display",0).edit().clear().commit();
+        Store.showGoal(c,false);
+        Style p=Style.load(c,0);
+        assertFalse(p.hasGoal());
+        p.palette(3);p.opacity=75;p.scale=140;p.choose(Style.TODAY);
+        p.save(c,11,false);
+        assertEquals(p.encode(),Style.load(c,11).encode());
+        assertEquals(Style.TOTAL,Style.load(c,12).main);
+        Style other=new Style();other.choose(Style.MONTH);other.save(c,0,false);
+        assertEquals(Style.MONTH,Style.load(c,12).main);
+        assertEquals(Style.TODAY,Style.load(c,11).main);
+        new CounterWidget().onDeleted(c,new int[]{11});
+        assertEquals(Style.MONTH,Style.load(c,11).main);
+        p.save(c,12,false);other.save(c,0,true);
+        assertFalse(Style.individual(c,12));
+        assertEquals(Style.MONTH,Style.load(c,12).main);
+        c.getSharedPreferences("display",0).edit().clear().commit();
+    }
+    @Test public void customMetricsColoursAndSizes() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Style s=new Style();Store.Data d=sample();
+        long[] vals={1482,12,264,518};
+        String[] captions={"Goal 2,000","518 to go","74%",""};
+        for(int i=0;i<4;i++){
+            s.choose(i);s.caption=i;s.palette(i);
+            assertEquals(vals[i],s.value(d));assertEquals(captions[i],s.goalText(d));
+            Face.render(c,300,128,d,false,false,s);
+        }
+        s.minimal();s.choose(Style.TOTAL);s.colors[1]=0xffe45642;
+        s.colors[0]=0xff171526;
+        assertFalse(s.hasGoal());assertEquals(0,s.details(d).length);
+        for(int[] size:new int[][]{{110,52},{165,220},{352,164},{488,205}}){
+            int previous=0;
+            for(int percent:new int[]{60,100,150}){
+                s.scale=percent;Bitmap b=Face.render(c,size[0],size[1],d,false,false,s);
+                int w=b.getWidth(),h=b.getHeight();
+                assertEquals(s.colors[0],b.getPixel(w/2,h/28));
+                Rect ink=new Rect();
+                for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+                    if(b.getPixel(x,y)==s.colors[1])ink.union(x,y,x+1,y+1);
+                assertTrue(ink.height()>=previous-2);previous=ink.height();
+                assertTrue(ink.width()>0&&ink.width()<w*.93f);
+                assertEquals(w/2f,ink.exactCenterX(),3.5f);
+                assertEquals(h/2f,ink.exactCenterY(),3.5f);
+            }
+        }
+        s.opacity=0;
+        Bitmap b=Face.render(c,330,160,d,false,false,s);
+        assertEquals(0,Color.alpha(b.getPixel(b.getWidth()/2,4)));
+        assertEquals(0,Color.alpha(b.getPixel(3,3)));
+        assertFalse(Face.shortcut(330,160,s));
+        s.reload=true;
+        assertFalse(Face.shortcut(110,52,s));assertTrue(Face.shortcut(330,160,s));
+        for(boolean reload:new boolean[]{false,true}){
+            s.reload=reload;
+            RemoteViews rv=CounterWidget.views(c,3,330,160,d,false,false,s);
+            View v=rv.apply(c,new FrameLayout(c));
+            assertEquals(reload?View.VISIBLE:View.GONE,v.findViewById(R.id.reload).getVisibility());
+        }
+    }
+    private static View named(View view,String title){
+        if(view instanceof TextView && title.contentEquals(((TextView)view).getText()))return view;
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup parent=(android.view.ViewGroup)view;
+            for(int i=0;i<parent.getChildCount();i++){
+                View candidate=named(parent.getChildAt(i),title);if(candidate!=null)return candidate;
+            }
+        }
+        return null;
+    }
+    @Test public void editorSavesOnlyOnRequest() throws Exception {
+        android.app.Instrumentation inst=InstrumentationRegistry.getInstrumentation();
+        Context c=inst.getTargetContext();
+        c.getSharedPreferences("display",0).edit().clear().commit();
+        android.content.Intent intent=new android.content.Intent(c,CustomiseActivity.class)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.app.Activity activity=inst.startActivitySync(intent);
+        inst.waitForIdleSync();
+        inst.runOnMainSync(()->{
+            View decor=activity.getWindow().getDecorView();
+            named(decor,"Today").performClick();
+            named(decor,"Number only").performClick();
+            named(decor,"Colours").performClick();
+            named(decor,"Night").performClick();
+        });
+        inst.waitForIdleSync();
+        inst.runOnMainSync(()->{
+            View decor=activity.getWindow().getDecorView();
+            Bitmap b=Bitmap.createBitmap(decor.getWidth(),decor.getHeight(),Bitmap.Config.ARGB_8888);
+            decor.draw(new Canvas(b));
+            try(FileOutputStream stream=c.openFileOutput("editor.png",Context.MODE_PRIVATE)){
+                b.compress(Bitmap.CompressFormat.PNG,100,stream);
+            }catch(Exception e){throw new RuntimeException(e);}
+            named(decor,"Size").performClick();
+            named(decor,"Small").performClick();
+            assertEquals(Style.TOTAL,Style.load(c,0).main);
+            named(decor,"Save").performClick();
+        });
+        inst.waitForIdleSync();
+        Style s=Style.load(c,0);
+        assertEquals(Style.TODAY,s.main);assertFalse(s.hasGoal());assertFalse(s.reload);
+        assertArrayEquals(Style.PALETTES[3],s.colors);
+        android.app.Activity edit=inst.startActivitySync(intent);
+        inst.waitForIdleSync();
+        inst.runOnMainSync(()->{
+            View decor=edit.getWindow().getDecorView();
+            named(decor,"Reset to brand design").performClick();named(decor,"Cancel").performClick();
+        });
+        inst.waitForIdleSync();assertEquals(s.encode(),Style.load(c,0).encode());
+        c.getSharedPreferences("display",0).edit().clear().commit();
     }
 }

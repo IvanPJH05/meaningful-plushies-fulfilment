@@ -10,6 +10,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".CustomiseActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <receiver android:name=".CounterWidget" android:exported="false" android:label="MP Counter Live">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
