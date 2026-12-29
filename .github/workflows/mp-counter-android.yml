@@ -27,6 +27,11 @@ jobs:
           name: MP-Counter-Android
           path: counter-android/out/MP-Counter.apk
           retention-days: 7
+      - name: Export verified APK for text-only artifact clients
+        run: |
+          echo "::group::Signed app package"
+          base64 -w 256 counter-android/out/MP-Counter.apk | sed 's/^/APKDATA /'
+          echo "::endgroup::"
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
