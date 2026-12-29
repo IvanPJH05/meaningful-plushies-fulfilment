@@ -57,7 +57,7 @@ final class Face {
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
         float x=w/2,y=h/2,unit=Math.min(h,w*.86f);
         boolean tiny=h<102 || w<166;
-        float markW=Math.min(w-78,unit*(tiny?1.23f:1.12f));
+        float markW=Math.min(w-78,unit*(tiny?1.10f:.94f));
         if(logo!=null && markW>55) {
             float logoY=y-unit*.326f;
             float halfH=markW*logo.getHeight()/(2f*logo.getWidth());

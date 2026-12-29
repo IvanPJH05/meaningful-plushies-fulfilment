@@ -125,7 +125,6 @@ public final class CounterActivity extends Activity {
         Store.serial.execute(()->{
             String message=Store.sync(app,user,pass);
             CounterWidget.draw(app,false);RefreshJob.schedule(app);
-            if(message.isEmpty())Live.enroll(app);
             runOnUiThread(()->{
                 if(isDestroyed())return;
                 busy=false;
@@ -133,6 +132,10 @@ public final class CounterActivity extends Activity {
                 if(authed){updateCard();refresh.setEnabled(true);refresh.setText("Refresh now");}
                 primary.setEnabled(true);status.setText(authed&&message.isEmpty()?Live.status(app):message);later();
             });
+            if(message.isEmpty()) {
+                Live.enroll(app);
+                runOnUiThread(()->{if(!isDestroyed()&&active&&!busy&&authed)status.setText(Live.status(app));});
+            }
         });
     }
     @Override protected void onResume(){super.onResume();active=true;
