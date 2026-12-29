@@ -18,7 +18,8 @@ def sha(b):
 apk = Path(sys.argv[1]).read_bytes()
 with ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None and 'classes.dex' in z.namelist()
-    assert 'AndroidManifest.xml' in z.namelist() and 'assets/Jingleberry.otf' in z.namelist()
+    assert 'AndroidManifest.xml' in z.namelist() and 'assets/Grandstander-Black.ttf' in z.namelist()
+    assert 'assets/wordmark.webp' not in z.namelist() and 'assets/Jingleberry.otf' not in z.namelist()
 eocd = apk.rindex(b'PK\x05\x06')
 cd = struct.unpack_from('<I', apk, eocd+16)[0]
 assert apk[cd:cd+4] == b'PK\x01\x02'

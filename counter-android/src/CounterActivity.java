@@ -65,9 +65,8 @@ public final class CounterActivity extends Activity {
     }
     private void render(){
         root.removeAllViews();authed=Store.signedIn(this);
-        label("♥",34,true,0).setTextColor(0xff68869a);
-        label("Meaningful Plushies",29,true,3).setTypeface(Face.brand(this));
         if(!authed){
+            label("MP Counter Live",26,true,0).setTypeface(Face.brand(this));
             label("Sign in with your fulfilment admin account to set up the home screen counter.",16,false,14);
             username=field("Username",false); password=field("Password",true);
             password.setOnEditorActionListener((t,a,e)->{sync(true);return true;});
@@ -76,7 +75,7 @@ public final class CounterActivity extends Activity {
         }else{
             card=new ImageView(this);card.setAdjustViewBounds(true);
             card.setBackgroundResource(R.drawable.sky);card.setMaxHeight(dp(285));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            add(card,-2,23);updateCard();
+            add(card,-2,0);updateCard();
             primary=button("Add widget to home screen",true,v->pin());
             layoutToggle=button(toggleLabel(),false,v->{
                 Store.showGoal(this,!Store.showGoal(this));

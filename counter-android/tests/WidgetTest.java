@@ -24,6 +24,8 @@ public class WidgetTest {
     }
     @Test public void digitsStayCentered() throws Exception {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals("The wordmark uses Grandstander Black",900,Face.brand(c).getWeight());
+        assertFalse(java.util.Arrays.asList(c.getAssets().list("")).contains("wordmark.webp"));
         for(boolean enabled:new boolean[]{false,true}) {
         Store.showGoal(c,enabled);
         for(int[] size:new int[][]{{180,92},{180,210},{320,150},{430,110},{360,240}}) {
@@ -42,17 +44,19 @@ public class WidgetTest {
                 assertFalse("Empty count",r.isEmpty());
                 assertEquals(w/2f,r.exactCenterX(),3f);
                 assertEquals(h/2f,r.exactCenterY(),3f);
-                assertTrue(r.width()<w*.92f && r.height()<h*.39f);
+                assertTrue(r.width()<w*.92f && r.height()<h*.46f);
                 float unit=Math.min(size[1],size[0]*.86f);
-                float span=Math.min(size[0]*.83f,unit*2.32f);
                 float scale=w/(float)size[0];
-                int barY=Math.round((size[1]*.5f+unit*.245f)*scale);
-                if(enabled && count>7){
-                    float start=(size[0]-span)/2;
-                    int filled=Math.round((start+span*(float)d.progress()*.55f)*scale);
-                    int empty=Math.round((start+span*(float)(.5+.5*d.progress()))*scale);
-                    assertEquals(0xff68869a,image.getPixel(filled,barY));
-                    assertEquals(0xffe5ebee,image.getPixel(empty,barY));
+                int barY=Math.round((size[1]*.5f+unit*.341f)*scale);
+                if(enabled) {
+                    int filled=0,empty=0;
+                    for(int x=0;x<w;x++){
+                        int pixel=image.getPixel(x,barY);
+                        if(pixel==0xff68869a)filled++;
+                        if(pixel==0xffe5ebee)empty++;
+                    }
+                    assertTrue(filled+empty>w*.24f);
+                    assertEquals(d.progress(),filled/(double)(filled+empty),.025);
                 }
                 if(enabled && count==1482 && size[0]==320) {
                     layout.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),

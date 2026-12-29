@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 pkg=com.meaningfulplushies.counter.live
-adb install downloads/MP-Counter-Live.apk
-adb shell dumpsys package "$pkg" | grep 'versionCode=2 '
-adb install -r counter-android/out/MP-Counter-Live-2.1.apk
+adb install downloads/MP-Counter-Live-2.1.apk
 adb shell dumpsys package "$pkg" | grep 'versionCode=3 '
-echo "MP Counter Live 2.0 upgraded in place to 2.1"
+adb install -r counter-android/out/MP-Counter-Live-2.2.apk
+adb shell dumpsys package "$pkg" | grep 'versionCode=4 '
+echo "MP Counter Live 2.1 upgraded in place to 2.2"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$pkg/com.meaningfulplushies.counter.CounterActivity"
