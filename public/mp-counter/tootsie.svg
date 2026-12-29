@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 282" fill="none">
+  <defs>
+    <linearGradient id="fur" x2=".3" y2="1"><stop stop-color="#b4cde8"/><stop offset="1" stop-color="#86a9d2"/></linearGradient>
+    <linearGradient id="ear" x2=".3" y2="1"><stop stop-color="#95b6d9"/><stop offset="1" stop-color="#759ac6"/></linearGradient>
+    <linearGradient id="trunk" x2="0" y2="1"><stop stop-color="#a2bfdf"/><stop offset="1" stop-color="#88add4"/></linearGradient>
+  </defs>
+  <g transform="rotate(-10 170 162)" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#87a9ce" d="M60 270Q71 173 154 157Q256 160 268 278Z"/>
+    <path fill="url(#ear)" d="M116 80C76 2 10 56 11 140C12 220 67 245 103 183L240 178C265 256 335 204 327 127C319 36 256 13 224 87Z"/>
+    <path d="M72 58C22 36 0 175 48 199M264 57C315 43 334 183 288 199" stroke="#dae5f5" opacity=".68" stroke-width="2.6" stroke-dasharray="4 7"/>
+    <path fill="url(#fur)" d="M73 140C69 75 111 39 168 39C234 39 269 81 266 143C263 198 221 225 165 224C112 225 75 195 73 140Z"/>
+    <path d="M168 48Q162 72 167 105" stroke="#7195bd" stroke-dasharray="4 7" stroke-width="2.4" opacity=".68"/>
+    <g fill="#2d475f"><ellipse cx="114" cy="139" rx="9" ry="11"/><ellipse cx="216" cy="139" rx="9" ry="11"/></g>
+    <g fill="white"><circle cx="117" cy="135" r="3"/><circle cx="219" cy="135" r="3"/></g>
+    <g fill="#efa9ae" opacity=".88"><ellipse cx="101" cy="165" rx="15" ry="9"/><ellipse cx="232" cy="165" rx="15" ry="9"/></g>
+    <path d="M145 184Q153 201 184 194" stroke="#45698c" stroke-width="4.5"/>
+    <path fill="#759bc3" d="M138 165C135 201 128 212 105 210C78 209 75 233 100 241C153 255 196 213 191 162Z"/>
+    <path fill="url(#trunk)" d="M137 159C133 193 128 207 106 204C83 199 75 228 102 234C145 244 195 208 191 156Q180 126 156 137Q138 141 137 159"/>
+    <path d="M152 165L172 168M148 179L164 183M142 192L155 198" stroke="#729ac4" stroke-width="3" opacity=".75"/>
+    <ellipse cx="99" cy="218" rx="10" ry="12" fill="#799fc4" transform="rotate(-18 99 218)"/>
+  </g>
+  <path fill="#92b3d7" d="M49 274C27 224 95 195 119 237L126 277Z M217 278C202 232 265 202 287 250L295 276Z"/>
+  <path d="M57 246Q78 217 102 239M229 251Q251 225 273 245" stroke="#638eb9" stroke-width="2.4" stroke-dasharray="4 6" stroke-linecap="round"/>
+</svg>
