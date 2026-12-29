@@ -1,0 +1,42 @@
+name: MP Counter Android widget
+on:
+  push:
+    branches: [codex/android-plushie-counter]
+    paths: ['counter-android/**', '.github/workflows/mp-counter-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Android build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - name: Compile the native widget and verify the signed APK
+        run: bash counter-android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MP-Counter-Android
+          path: counter-android/out/MP-Counter.apk
+          retention-days: 7
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify app startup and widget registration
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash counter-android/smoke.sh
