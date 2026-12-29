@@ -5,7 +5,7 @@ import { mobileServiceClient } from "./mobile-api";
 
 type FirebaseCredential = { project_id?: string; client_email?: string; private_key?: string };
 
-function firebaseApp() {
+export function firebaseApp() {
   const encodedCredential = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
   let savedCredential: FirebaseCredential | null = null;
   if (encodedCredential) {
