@@ -5,7 +5,7 @@ import android.graphics.*;
 import java.io.InputStream;
 
 final class Face {
-    private static final int INK=0xff294865, SLATE=0xff526e83, ROSE=0xffe78285;
+    private static final int INK=0xff294865, SLATE=0xff526e83, BLUE=0xff68869a, TRACK=0xffe5ebee;
     private static Bitmap logo;
     private static Typeface brand, label;
 
@@ -42,9 +42,45 @@ final class Face {
         p.cubicTo(-.5f,-.48f,-.15f,-.56f,0,-.31f);
         p.cubicTo(.15f,-.56f,.5f,-.48f,.5f,-.18f);
         p.cubicTo(.5f,.07f,.14f,.33f,0,.46f);
-        paint.setColor(ROSE);
+        paint.setColor(BLUE);
         canvas.drawPath(p,paint);
         canvas.restore();
+    }
+    private static void progress(Canvas canvas,Paint p,float x,float y,float unit,float w,
+            Store.Data d,boolean offline,boolean busy) {
+        float span=Math.min(w*.83f,unit*2.32f);
+        float start=x-span/2,end=x+span/2;
+        float middle=y+unit*.245f,radius=Math.max(2f,Math.min(5f,unit*.025f));
+        RectF track=new RectF(start,middle-radius,end,middle+radius);
+        p.setColor(TRACK);
+        canvas.drawRoundRect(track,radius,radius,p);
+        if(d.total>0){
+            float fill=(float)(span*d.progress());
+            float r=Math.min(radius,fill*.5f);
+            p.setColor(BLUE);
+            canvas.drawRoundRect(new RectF(start,track.top,start+fill,track.bottom),r,r,p);
+        }
+        String left=busy?"Refreshing…":offline?"Offline":d.todayLabel();
+        String month=busy||offline?"":d.monthLabel();
+        String goal=d.goalLabel();
+        p.setTextSize(Math.min(18f,Math.max(10.5f,unit*.089f)));
+        boolean both=!month.isEmpty();
+        float width=p.measureText(left)+p.measureText(goal)+p.getTextSize()*1.2f;
+        float all=width+(both?p.measureText(month)+p.getTextSize()*2.1f:0);
+        if(all>span && span/all<.89f)both=false;
+        float fit=Math.min(1,span/(both?all:width));
+        p.setTextSize(p.getTextSize()*fit);
+        float textY=y+unit*.363f;
+        float base=textY-(p.descent()+p.ascent())/2;
+        p.setColor(SLATE);
+        canvas.drawText(left,start,base,p);
+        canvas.drawText(goal,end-p.measureText(goal),base,p);
+        if(both){
+            float gap=p.getTextSize()*1.05f;
+            float marker=start+p.measureText(left)+gap;
+            canvas.drawText(month,marker+gap,base,p);
+            heart(canvas,p,marker,textY,gap*.74f);
+        }
     }
     static Bitmap render(Context context,int width,int height,Store.Data d,boolean offline,boolean busy) {
         brand(context);
@@ -72,6 +108,10 @@ final class Face {
         } else centered(canvas,p,"Sign in",x,y,w*.69f,unit*.233f);
         p.setTypeface(label);
         p.setColor(SLATE);
+        if(d!=null && Store.showGoal(context)) {
+            progress(canvas,p,x,y,unit,w,d,offline,busy);
+            return b;
+        }
         float footer=y+unit*.331f;
         if(busy || offline || d==null || tiny) {
             String text=busy?"Refreshing…":d==null?"Tap to open":offline?"Offline · "+d.checked():"Plushies sold";

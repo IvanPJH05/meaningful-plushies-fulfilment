@@ -88,21 +88,42 @@ final class Store {
     static final class Data {
         final int total,today,month;
         final ZonedDateTime time;
-        Data(String json) throws Exception {
+        final long goal;
+        Data(String json) throws Exception {this(json,2000);}
+        Data(String json,long previousGoal) throws Exception {
             JSONObject o=new JSONObject(json);
             total=o.getInt("total"); today=o.getInt("today"); month=o.getInt("month");
             if(total<0 || today<0 || month<today || total<month) throw new IOException();
+            goal=nextGoal(total,previousGoal);
             time=OffsetDateTime.parse(o.getString("checked")).atZoneSameInstant(MY);
         }
         String checked() {return time.format(DateTimeFormatter.ofPattern("d MMM · HH:mm",Locale.UK))+" MYT";}
         String todayLabel() {return isToday()?fmt(today)+" today":time.format(DateTimeFormatter.ofPattern("d MMM",Locale.UK))+" · "+fmt(today);}
         boolean isToday() {return time.toLocalDate().equals(LocalDate.now(MY));}
         String monthLabel(){return fmt(month)+" in "+time.format(DateTimeFormatter.ofPattern("MMM",Locale.UK));}
-        int goal(){return (total/1000+1)*1000;}
+        String goalLabel(){return "Goal "+fmt(goal);}
+        double progress(){return total/(double)goal;}
+        String describe(boolean show){
+            return fmt(total)+" plushies sold. "+todayLabel()+". "+monthLabel()+". "+
+                (show?goalLabel()+". "+fmt(goal-total)+" to go. ":"")+"Checked "+checked();
+        }
     }
-    static String fmt(int n) {return String.format(Locale.US,"%,d",n);}
+    // A milestone stays reached for this signed-in session even if a refund
+    // takes the live total back below the boundary. Use long for the next goal.
+    static long nextGoal(int total,long previous){
+        long goal=2000L;
+        while(goal<=Integer.MAX_VALUE && (goal<=total || goal<previous))goal*=2;
+        return goal;
+    }
+    static boolean showGoal(Context c){
+        return c.getSharedPreferences("display",Context.MODE_PRIVATE).getBoolean("showGoal",true);
+    }
+    static void showGoal(Context c,boolean enabled) {
+        c.getSharedPreferences("display",Context.MODE_PRIVATE).edit().putBoolean("showGoal",enabled).apply();
+    }
+    static String fmt(long n) {return String.format(Locale.US,"%,d",n);}
     static Data data(Context c) {
-        try{return signedIn(c)?new Data(prefs(c).getString("snapshot","")):null;}
+        try{return signedIn(c)?new Data(prefs(c).getString("snapshot",""),prefs(c).getLong("goal",2000L)):null;}
         catch(Exception e){return null;}
     }
     static boolean offline(Context c){return prefs(c).getBoolean("offline",false);}
@@ -122,10 +143,10 @@ final class Store {
                 catch(Exception e){clear(c);return "Please sign in again.";}
             }
             String response=post("/counter",token,null).toString();
-            new Data(response);
+            Data fresh=new Data(response,prefs(c).getLong("goal",2000L));
             SharedPreferences.Editor editor=prefs(c).edit();
             if(user!=null) editor.putString("session",encrypted(token));
-            if(!editor.putString("snapshot",response).putBoolean("offline",false).commit()) throw new IOException();
+            if(!editor.putLong("goal",fresh.goal).putString("snapshot",response).putBoolean("offline",false).commit()) throw new IOException();
             return "";
         }catch(Denied e){
             clear(c);

@@ -18,22 +18,6 @@ font.save('assets/Grandstander.ttf')
 PY
 bash ../android/gradlew -p "$PWD" --no-daemon --console=plain assembleDebug assembleDebugAndroidTest assembleRelease
 cp build/outputs/apk/release/*-release-unsigned.apk out/aligned.apk
-# The standalone counter has its own identity. No other MP app or signing key is used.
-if [[ -z "${MP_SIGNING_FILE:-}" ]]; then
-  export MP_SIGNING_FILE="$(mktemp -d)/widget.p12"
-  export MP_SIGNING_PASSWORD="$(openssl rand -hex 32)"
-  keytool -genkeypair -noprompt -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 10000 \
-    -alias counter -keystore "$MP_SIGNING_FILE" -storepass:env MP_SIGNING_PASSWORD \
-    -dname "CN=MP Counter Live, O=Meaningful Plushies"
-  trap 'rm -f "$MP_SIGNING_FILE"' EXIT
-  # Keep the recovery copy sealed to the owner's Windows-protected key.
-  (printf '%s\n' "$MP_SIGNING_PASSWORD"; cat "$MP_SIGNING_FILE") | \
-    openssl cms -encrypt -binary -aes-256-cbc -outform DER -recip release-backup.pem \
-      -keyopt rsa_padding_mode:oaep -out "$RUNNER_TEMP/counter-backup.cms"
-  base64 -w 224 "$RUNNER_TEMP/counter-backup.cms" | sed 's/^/MPSEALED /'
-fi
-"$sdk/apksigner" sign --ks "$MP_SIGNING_FILE" --ks-pass env:MP_SIGNING_PASSWORD --ks-key-alias counter \
-    --out out/MP-Counter-Live.apk out/aligned.apk
-"$sdk/apksigner" verify --verbose --print-certs out/MP-Counter-Live.apk
-"$sdk/aapt2" dump badging out/MP-Counter-Live.apk | grep -E 'package:|sdkVersion:|targetSdkVersion:|launchable-activity:'
-sha256sum out/MP-Counter-Live.apk
+"$sdk/zipalign" -c 4 out/aligned.apk
+"$sdk/aapt2" dump badging out/aligned.apk | grep -E 'package:|sdkVersion:|targetSdkVersion:|launchable-activity:'
+python3 apk_release.py out/aligned.apk

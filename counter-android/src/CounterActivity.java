@@ -12,12 +12,12 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 
 public final class CounterActivity extends Activity {
-    private static final int INK=0xff294965, MUTED=0xff526f84;
+    private static final int INK=0xff294865, MUTED=0xff526e83;
     private LinearLayout root;
     private ImageView card;
     private EditText username,password;
     private TextView status;
-    private Button primary,refresh,logout;
+    private Button primary,refresh,logout,layoutToggle;
     private boolean active,busy,authed;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=()->sync(false);
@@ -39,21 +39,21 @@ public final class CounterActivity extends Activity {
     private EditText field(String hint,boolean secret){
         EditText t=new EditText(this);t.setHint(hint);t.setContentDescription(hint);t.setSingleLine(true);
         t.setTextSize(16);t.setTextColor(INK);t.setHintTextColor(MUTED);t.setSaveEnabled(false);
-        t.setPadding(dp(16),0,dp(12),0);t.setBackground(background(0xffffffff,0xffc6d7e2));
+        t.setPadding(dp(16),0,dp(12),0);t.setBackground(background(0xffffffff,0xffc2cfd7));
         t.setInputType(InputType.TYPE_CLASS_TEXT | (secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
         t.setAutofillHints(secret?View.AUTOFILL_HINT_PASSWORD:View.AUTOFILL_HINT_USERNAME);
         add(t,dp(54),12);return t;
     }
     private Button button(String label,boolean solid,View.OnClickListener listener){
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(16);
-        b.setTextColor(solid?Color.WHITE:INK);b.setBackground(background(solid?INK:0xffe3eef6,0));
+        b.setTextColor(solid?Color.WHITE:INK);b.setBackground(background(solid?INK:0xffe5ebee,0));
         b.setOnClickListener(listener);add(b,dp(52),12);return b;
     }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
-        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xffe4f3fc,0xfffffcf6,0xffffede8}));
+        scroll.setBackgroundColor(Color.WHITE);
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);root.setPadding(dp(22),dp(24),dp(22),dp(24));
         scroll.addView(root,new ScrollView.LayoutParams(-1,-2));
@@ -65,7 +65,7 @@ public final class CounterActivity extends Activity {
     }
     private void render(){
         root.removeAllViews();authed=Store.signedIn(this);
-        label("♥",34,true,0).setTextColor(0xffe77e83);
+        label("♥",34,true,0).setTextColor(0xff68869a);
         label("Meaningful Plushies",29,true,3).setTypeface(Face.brand(this));
         if(!authed){
             label("Sign in with your fulfilment admin account to set up the home screen counter.",16,false,14);
@@ -78,17 +78,24 @@ public final class CounterActivity extends Activity {
             card.setBackgroundResource(R.drawable.sky);card.setMaxHeight(dp(285));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
             add(card,-2,23);updateCard();
             primary=button("Add widget to home screen",true,v->pin());
+            layoutToggle=button(toggleLabel(),false,v->{
+                Store.showGoal(this,!Store.showGoal(this));
+                layoutToggle.setText(toggleLabel());
+                updateCard();
+                CounterWidget.draw(this,false);
+            });
             refresh=button("Refresh now",false,v->sync(false));
-            label("The widget shows your fulfilment total. Tap ↻ to refresh or tap the number to open this view. Anyone who can see your home screen can see the count.",14,false,18);
+            label("Your goal starts at 2,000 and doubles each time you reach it. Anyone who can see your home screen can see the count.",14,false,18);
             label("Sales trigger silent updates. If Android delays a message, the widget checks again in the background.",13,false,9);
             logout=button("Sign out on this phone",false,v->signOut());
         }
         status=label("",14,false,16);
     }
+    private String toggleLabel(){return Store.showGoal(this)?"Hide progress bar":"Show progress bar";}
     private void updateCard(){
         Store.Data d=Store.data(this);
         card.setImageBitmap(Face.render(this,352,164,d,Store.offline(this),false));
-        card.setContentDescription(d==null?"Checking sales":Store.fmt(d.total)+" plushies sold. "+d.todayLabel()+". "+d.monthLabel()+". Checked "+d.checked());
+        card.setContentDescription(d==null?"Checking sales":d.describe(Store.showGoal(this)));
         card.setOnClickListener(v->sync(false));
     }
     private void pin(){

@@ -24,7 +24,7 @@ public final class CounterWidget extends AppWidgetProvider {
             width=Math.max(170,width);height=Math.max(84,height);
             RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.widget);
             v.setImageViewBitmap(R.id.board,Face.render(c,width,height,d,Store.offline(c),busy));
-            v.setContentDescription(R.id.board,d==null?"Sign in to MP Counter Live":Store.fmt(d.total)+" plushies sold. "+d.todayLabel()+". "+d.monthLabel()+". Last checked "+d.checked());
+            v.setContentDescription(R.id.board,d==null?"Sign in to MP Counter Live":d.describe(Store.showGoal(c)));
             v.setOnClickPendingIntent(R.id.board,open);
             v.setOnClickPendingIntent(R.id.reload,d==null?open:refresh);
             m.updateAppWidget(id,v);
@@ -32,7 +32,7 @@ public final class CounterWidget extends AppWidgetProvider {
     }
     @Override public void onReceive(Context context,Intent intent) {
         String action=intent.getAction();
-        if(RELOAD.equals(action)||AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)){
+        if(RELOAD.equals(action)||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)){
             Context c=context.getApplicationContext();
             RefreshJob.schedule(c);
             boolean refresh=Store.signedIn(c);

@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: "!startsWith(github.event.head_commit.message, 'Release signed counter')"
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
@@ -20,19 +21,19 @@ jobs:
           java-version: 21
       - name: Install Android build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
-      - name: Compile the native widget and verify the signed APK
+      - name: Compile the widget and prepare the offline signing request
         run: bash counter-android/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: MP-Counter-Android
-          path: counter-android/out/MP-Counter-Live.apk
+          name: MP-Counter-Unsigned
+          path: counter-android/out/aligned.apk
           retention-days: 7
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify app startup and widget registration
+      - name: Verify milestones, centering, white background and both layouts
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -40,29 +41,3 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash counter-android/smoke.sh
-
-  publish:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/android-plushie-counter' && github.repository == 'IvanPJH05/meaningful-plushies-fulfilment'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: MP-Counter-Android
-      - uses: actions/github-script@v7
-        with:
-          script: |
-            const {owner,repo} = context.repo
-            const branch = 'codex/android-plushie-counter'
-            const file = 'MP-Counter-Live.apk'
-            const bytes = require('fs').readFileSync(file)
-            const {data: ref} = await github.rest.git.getRef({owner,repo,ref:'heads/'+branch})
-            if (ref.object.sha !== context.sha) throw Error('Superseded build')
-            const {data: result} = await github.rest.repos.createOrUpdateFileContents({
-              owner, repo, branch, path:'downloads/'+file, message:'Publish verified MP Counter Live 2.0 for Android',
-              content:bytes.toString('base64')
-            })
-            core.info('Verified download revision '+result.commit.sha)
-            core.info('APK SHA256 '+require('crypto').createHash('sha256').update(bytes).digest('hex'))
