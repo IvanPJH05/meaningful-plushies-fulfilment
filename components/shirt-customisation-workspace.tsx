@@ -6,6 +6,7 @@ const endpoint = "/api/shirt-customisation";
 const capacity = { A4: 3, A1: 27 };
 const characters: Record<string, string> = { tootsie: "Tootsie", dinosaur: "Billy", hunnie: "Hunnie", "dragon-warrior": "Dragon Warrior" };
 type Paper = keyof typeof capacity;
+type LinkOrder = { id: string; orderNumber: string; character: string | null; plushName: string | null };
 type Submission = { id: string; reference: string; character: string; submittedAt: string;orderId:string;orderNumber:string;plushName:string;creatorName:string;creatorUsername:string;linkStatus:"linked"|"awaiting_order"|"review"|"test" };
 const canPrint=(item:Submission)=>item.linkStatus==="linked"||item.linkStatus==="test";
 
@@ -24,6 +25,11 @@ export function ShirtCustomisationWorkspace({ token }: { token: string }) {
   const [page, setPage] = useState<string[]>([]);
   const [paper, setPaper] = useState<Paper>("A4");
   const [inviteUrl, setInviteUrl] = useState("");
+  const [linkMode, setLinkMode] = useState("reference");
+  const [reference, setReference] = useState("");
+  const [linkCharacter, setLinkCharacter] = useState("dinosaur");
+  const [orders, setOrders] = useState<LinkOrder[]>([]);
+  const [orderId, setOrderId] = useState("");
   const [pdf, setPdf] = useState<{ url: string; paper: Paper }>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
@@ -54,18 +60,38 @@ export function ShirtCustomisationWorkspace({ token }: { token: string }) {
 
   useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
 
+  async function findOrder() {
+    setBusy(true);
+    setNotice("");
+    setOrders([]);
+    setOrderId("");
+    setInviteUrl("");
+    try {
+      const response = await check(await fetch(`${endpoint}?action=orders&reference=${encodeURIComponent(reference)}`, {
+        headers: { "x-dashboard-session": token },
+      }));
+      const data = await response.json();
+      setOrders(data.orders);
+      if (data.orders.length === 1 && data.orders[0].character) setOrderId(data.orders[0].id);
+      if (!data.orders.length) setNotice("No matching order found. Check the number or choose Reference code to create a test link.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not find this order.");
+    } finally { setBusy(false); }
+  }
+
   async function createLink() {
     setBusy(true);
     setNotice("");
     try {
       const response = await check(await fetch(`${endpoint}?action=invite`, {
-        method: "POST", headers: { "x-dashboard-session": token },
+        method: "POST", headers: { "x-dashboard-session": token, "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: linkMode, reference, character: linkCharacter, orderId }),
       }));
       const { invite, storefront } = await response.json();
       const uploadPage = storefront ?? `${window.location.origin}/shirt-test/index.html`;
       setInviteUrl(`${uploadPage}#invite=${invite}`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not create a test link.");
+      setNotice(error instanceof Error ? error.message : "Could not create the link.");
     } finally {
       setBusy(false);
     }
@@ -91,12 +117,33 @@ export function ShirtCustomisationWorkspace({ token }: { token: string }) {
 
   return <section className="shirt-workspace">
     <div className="shirt-workspace-panel">
-      <div><h2>Test upload link</h2><p>Send this link to testers. It works for seven days and accepts up to 100 designs.</p></div>
-      <button type="button" className="button secondary" disabled={busy} onClick={createLink}>Create test link</button>
+      <div><h2>Customer customiser link</h2><p>Use an order number or your own reference code. Links work for seven days.</p></div>
+      <div className="shirt-workspace-actions">
+        <label>Link to <select value={linkMode} disabled={busy} onChange={event => {
+          setLinkMode(event.target.value); setOrders([]); setOrderId(""); setInviteUrl("");
+        }}><option value="reference">Reference code</option><option value="order">Order</option></select></label>
+        <label>{linkMode === "order" ? "Order number" : "Reference code"} <input value={reference} maxLength={61}
+          placeholder={linkMode === "order" ? "e.g. 2169" : "e.g. SAMPLE-MILO"}
+          onChange={event => { setReference(event.target.value); setOrderId(""); setOrders([]); setInviteUrl(""); }} /></label>
+        {linkMode === "order" ? <>
+          <button type="button" className="button secondary" disabled={busy || !reference.trim()} onClick={findOrder}>Find order</button>
+          {!!orders.length && <label>Plushie <select value={orderId} onChange={event => { setOrderId(event.target.value); setInviteUrl(""); }}>
+            <option value="">Choose the plushie</option>
+            {orders.map(order => <option key={order.id} value={order.id} disabled={!order.character}>
+              #{order.orderNumber} · {order.plushName || order.id} · {order.character ? characters[order.character] : "Character unavailable"}
+            </option>)}
+          </select></label>}
+        </> : <label>Character <select value={linkCharacter} onChange={event => { setLinkCharacter(event.target.value); setInviteUrl(""); }}>
+          {Object.entries(characters).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select></label>}
+        <button type="button" className="button secondary" disabled={busy || !reference.trim() || linkMode === "order" && !orderId} onClick={createLink}>
+          {linkMode === "order" ? "Create order link" : "Create reference link"}
+        </button>
+      </div>
       {inviteUrl && <div className="shirt-workspace-link">
-        <input aria-label="Test upload link" readOnly value={inviteUrl} onFocus={event => event.currentTarget.select()} />
+        <input aria-label="Customer customiser link" readOnly value={inviteUrl} onFocus={event => event.currentTarget.select()} />
         <button type="button" className="button secondary" onClick={async () => {
-          try { await navigator.clipboard.writeText(inviteUrl); setNotice("Test link copied."); }
+          try { await navigator.clipboard.writeText(inviteUrl); setNotice("Link copied."); }
           catch { setNotice("Select and copy the URL from the link field."); }
         }}>Copy link</button>
         <a href={inviteUrl} target="_blank" rel="noreferrer">Open customiser</a>

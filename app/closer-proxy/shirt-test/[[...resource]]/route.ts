@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest } from "next/server";
-import { POST as submitShirt } from "@/app/api/shirt-customisation/route";
+import { GET as readShirt, POST as submitShirt } from "@/app/api/shirt-customisation/route";
 import { verifyUgcProxy } from "@/lib/shopify-proxy-auth";
 
 export const runtime = "nodejs";
@@ -41,6 +41,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const base = storefrontBase(request);
   if (!base) return error("Open the shirt customiser from the storefront.", 403);
   const resource = (await params).resource?.join("/") || "index.html";
+  if (resource === "submit" && request.nextUrl.searchParams.get("action") === "link") return readShirt(request);
   if (resource !== "index.html" && !staticFiles.has(resource) && !photo.test(resource)) {
     return error("Page not found.", 404);
   }

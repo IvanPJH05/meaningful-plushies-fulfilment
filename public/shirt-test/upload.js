@@ -7,6 +7,7 @@ const result = document.querySelector("#result");
 const hasInvite = /^[a-f0-9]{64}$/.test(invite);
 const submissionIds = new WeakMap();
 let editor;
+let lockedCharacter = false;
 
 function mountEditor() {
   const character = characterPicker.value;
@@ -47,10 +48,31 @@ async function uploadImage(sheet) {
   }
 }
 
-mountEditor();
+async function initialise() {
+  if (!hasInvite) {
+    result.textContent = "Open the customiser link shared by Meaningful Plushies to submit a design.";
+    return;
+  }
+  try {
+    const url = new URL(submissionUrl);
+    url.search = "action=link";
+    const response = await fetch(url, { headers: { "x-shirt-invite": invite } });
+    const link = await response.json();
+    if (!response.ok) throw new Error(link.error || "This link could not be opened.");
+    if (link.character) {
+      characterPicker.value = link.character;
+      characterPicker.disabled = true;
+      lockedCharacter = true;
+    }
+    if (link.reference) document.querySelector("#link-reference").textContent = `Reference: ${link.reference}`;
+    mountEditor();
+    button.disabled = false;
+  } catch (error) {
+    result.textContent = error instanceof Error ? error.message : "This link could not be opened.";
+  }
+}
+void initialise();
 characterPicker.addEventListener("change", () => { mountEditor(); result.textContent = ""; });
-button.disabled = !hasInvite;
-if (!hasInvite) result.textContent = "Open the test link shared by Meaningful Plushies to submit a design.";
 
 button.addEventListener("click", async () => {
   const draft = editor.getPrintDraft?.();
@@ -79,6 +101,6 @@ button.addEventListener("click", async () => {
     result.textContent = error instanceof Error ? error.message : "The design could not be submitted. Try again.";
   } finally {
     button.disabled = false;
-    characterPicker.disabled = false;
+    characterPicker.disabled = lockedCharacter;
   }
 });
