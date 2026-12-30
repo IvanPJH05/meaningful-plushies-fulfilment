@@ -100,11 +100,10 @@ export async function GET(request: NextRequest) {
     if (request.nextUrl.searchParams.get("action") === "orders") {
       const reference = shirtLinkReference(request.nextUrl.searchParams.get("reference"));
       if (!reference) return fail("Enter a valid order number.", 400);
-      const rows = await prisma.$queryRaw<{ id: string; orderNumber: string; character: string; plushName: string }[]>(Prisma.sql`
-        select id, order_number as "orderNumber", data->>'character' as character, data->>'plushName' as "plushName"
-        from public.fulfilment_orders where order_number = ${reference} or id = ${reference}
-        order by id limit 101
-      `);
+      const { data: rows, error } = await mobileServiceClient().from("fulfilment_orders")
+        .select("id,orderNumber:order_number,character:data->>character,plushName:data->>plushName")
+        .or(`order_number.eq."${reference}",id.eq."${reference}"`).order("id").limit(101);
+      if (error) throw error;
       return json({ orders: rows.map(row => ({ ...row, character: shirtCharacter(row.character || "") })) });
     }
     const before = request.nextUrl.searchParams.get("before");
@@ -141,11 +140,10 @@ export async function POST(request: NextRequest) {
       let orderId: string | null = null;
       if (input.mode === "order") {
         if (typeof input.orderId !== "string") return fail("Look up the order and choose its plushie.", 400);
-        const [order] = await prisma.$queryRaw<{ id: string; character: string }[]>(Prisma.sql`
-          select id,data->>'character' as character from public.fulfilment_orders
-          where id=${input.orderId} and (order_number=${reference} or id=${reference})
-        `);
-        if (!order) return fail("The selected plushie does not match this order.", 400);
+        const { data: order, error } = await mobileServiceClient().from("fulfilment_orders")
+          .select("id,order_number,character:data->>character").eq("id", input.orderId).maybeSingle();
+        if (error) throw error;
+        if (!order || (order.order_number !== reference && order.id !== reference)) return fail("The selected plushie does not match this order.", 400);
         character = shirtCharacter(order.character || "");
         orderId = order.id;
       }
